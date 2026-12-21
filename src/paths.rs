@@ -3,8 +3,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-pub const DASHBOARD_HTML: &str = include_str!("../phonecam/static/dashboard.html");
-pub const PHONE_HTML: &str = include_str!("../phonecam/static/phone.html");
+pub const DASHBOARD_HTML: &str = include_str!("../web/dashboard.html");
+pub const PHONE_HTML: &str = include_str!("../web/phone.html");
 
 const UNITY_CAPTURE_DLL_64: &[u8] = include_bytes!("../driver/UnityCaptureFilter64.dll");
 const UNITY_CAPTURE_DLL_32: &[u8] = include_bytes!("../driver/UnityCaptureFilter32.dll");
