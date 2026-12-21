@@ -1,4 +1,4 @@
-"""Fast real-time RGB24 frame processor (crop, zoom, pan, rotate, mirror, color matrix/LUT, standby cards)."""
+"""Ultra-fast I420/RGB24 frame processor (zero-copy YUV420P fast path + PIL C color matrix/LUT)."""
 
 from __future__ import annotations
 
@@ -35,11 +35,8 @@ def _build_color_matrix12(
     s = saturation
     inv_s = 1.0 - s
 
-    # Rec.601 luma weights
     rw, gw, bw = 0.299 * inv_s, 0.587 * inv_s, 0.114 * inv_s
 
-    # First apply contrast + offset per channel, then saturation mix:
-    # M = S * (c * I), offset = S * (128*(1-c) + b + w_ch)
     off_base = 128.0 * (1.0 - c) + brightness
     off_r = off_base + warmth
     off_g = off_base + warmth * 0.15
@@ -56,13 +53,39 @@ def _build_color_matrix12(
     return (m00, m01, m02, t0, m10, m11, m12, t1, m20, m21, m22, t2)
 
 
+def _needs_rgb_processing(src_w: int, src_h: int, settings: Settings) -> bool:
+    if (
+        settings.rotation != 0
+        or settings.mirror_h
+        or settings.mirror_v
+        or settings.zoom > 1.001
+        or abs(settings.brightness) > 0.05
+        or abs(settings.contrast - 1.0) > 0.005
+        or abs(settings.warmth) > 0.05
+        or abs(settings.saturation - 1.0) > 0.01
+    ):
+        return True
+
+    # If aspect ratios differ significantly, we need crop (cover) or letterboxing (contain)
+    src_ratio = src_w / max(1, src_h)
+    dst_ratio = settings.out_width / max(1, settings.out_height)
+    if abs(src_ratio - dst_ratio) > 0.02:
+        return True
+
+    return False
+
+
+def rgb_to_i420(rgb: np.ndarray) -> np.ndarray:
+    """Convert contiguous RGB24 (H, W, 3) to contiguous I420/YUV420P (H*3//2, W) via C SIMD libswscale."""
+    f = av.VideoFrame.from_ndarray(np.ascontiguousarray(rgb), format="rgb24")
+    return np.ascontiguousarray(f.reformat(format="yuv420p").to_ndarray(format="yuv420p"))
+
+
 def _resize_rgb(img: np.ndarray, dst_w: int, dst_h: int) -> np.ndarray:
-    """Fast C-level SIMD resize via PyAV libswscale."""
     h, w = img.shape[:2]
     if w == dst_w and h == dst_h:
         return np.ascontiguousarray(img)
-    contiguous = np.ascontiguousarray(img)
-    av_frame = av.VideoFrame.from_ndarray(contiguous, format="rgb24")
+    av_frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(img), format="rgb24")
     resized = av_frame.reformat(width=dst_w, height=dst_h, format="rgb24", interpolation="BILINEAR")
     return resized.to_ndarray(format="rgb24")
 
@@ -96,6 +119,24 @@ def _apply_color(img: np.ndarray, settings: Settings) -> np.ndarray:
     return np.asarray(pil_img.point(lut), dtype=np.uint8)
 
 
+def process_av_frame_to_i420(frame: av.VideoFrame, settings: Settings) -> np.ndarray:
+    """Fastest path: convert an incoming decoded av.VideoFrame straight to output I420 (YUV420P)."""
+    out_w = settings.out_width
+    out_h = settings.out_height
+
+    # Zero-RGB fast path when aspect matches & no geometry/color edits are active!
+    if not _needs_rgb_processing(frame.width, frame.height, settings):
+        if frame.width == out_w and frame.height == out_h and frame.format.name == "yuv420p":
+            return np.ascontiguousarray(frame.to_ndarray(format="yuv420p"))
+        reformatted = frame.reformat(width=out_w, height=out_h, format="yuv420p", interpolation="BILINEAR")
+        return np.ascontiguousarray(reformatted.to_ndarray(format="yuv420p"))
+
+    # Transform/color path in RGB24 -> I420
+    rgb = frame.to_ndarray(format="rgb24")
+    processed_rgb = process_frame(rgb, settings)
+    return rgb_to_i420(processed_rgb)
+
+
 def process_frame(rgb: np.ndarray, settings: Settings) -> np.ndarray:
     """Transform an incoming RGB24 frame into exact (out_height, out_width, 3) RGB24 output."""
     out_w = settings.out_width
@@ -103,7 +144,6 @@ def process_frame(rgb: np.ndarray, settings: Settings) -> np.ndarray:
 
     img = rgb
 
-    # 1. Rotation (0, 90, 180, 270 clockwise)
     rot = settings.rotation
     if rot == 90:
         img = np.rot90(img, k=-1)
@@ -112,7 +152,6 @@ def process_frame(rgb: np.ndarray, settings: Settings) -> np.ndarray:
     elif rot == 270:
         img = np.rot90(img, k=1)
 
-    # 2. Mirror
     if settings.mirror_h:
         img = img[:, ::-1, :]
     if settings.mirror_v:
@@ -122,7 +161,6 @@ def process_frame(rgb: np.ndarray, settings: Settings) -> np.ndarray:
     target_ratio = out_w / out_h
     src_ratio = src_w / src_h
 
-    # 3. Aspect handling + digital zoom & pan (+ color on whichever size has fewer pixels)
     if settings.fit_mode == "contain" and settings.zoom <= 1.001:
         if src_ratio > target_ratio:
             fit_w = out_w
@@ -139,7 +177,6 @@ def process_frame(rgb: np.ndarray, settings: Settings) -> np.ndarray:
         canvas[y0 : y0 + fit_h, x0 : x0 + fit_w] = scaled
         return np.ascontiguousarray(canvas)
 
-    # Cover crop to target aspect ratio, then apply zoom & pan
     if src_ratio > target_ratio:
         base_h = src_h
         base_w = int(round(src_h * target_ratio))
@@ -161,7 +198,6 @@ def process_frame(rgb: np.ndarray, settings: Settings) -> np.ndarray:
 
     cropped = img[y0 : y0 + crop_h, x0 : x0 + crop_w]
 
-    # Apply color on whichever tensor has fewer pixels (cropped when zooming in, output when downscaling 4K)
     if crop_w * crop_h < out_w * out_h:
         colored = _apply_color(cropped, settings)
         out = _resize_rgb(colored, out_w, out_h)
@@ -172,15 +208,17 @@ def process_frame(rgb: np.ndarray, settings: Settings) -> np.ndarray:
     return np.ascontiguousarray(out)
 
 
-def encode_preview_jpeg(rgb: np.ndarray, max_width: int = 720, quality: int = 76) -> bytes:
-    """Scale RGB24 frame and encode to JPEG for lightweight desktop dashboard preview."""
-    h, w = rgb.shape[:2]
-    if w > max_width:
-        dst_w = max_width
-        dst_h = max(2, int(round(h * (max_width / w))))
-        small = _resize_rgb(rgb, dst_w, dst_h)
+def encode_preview_jpeg(frame: np.ndarray, width: int, height: int, is_i420: bool = True, max_width: int = 720, quality: int = 76) -> bytes:
+    """Scale I420 or RGB24 frame and encode to JPEG for lightweight desktop dashboard preview."""
+    dst_w = min(width, max_width)
+    dst_h = max(2, int(round(height * (dst_w / width))))
+
+    if is_i420:
+        av_f = av.VideoFrame.from_ndarray(frame, format="yuv420p")
+        small = av_f.reformat(width=dst_w, height=dst_h, format="rgb24", interpolation="BILINEAR").to_ndarray(format="rgb24")
     else:
-        small = rgb
+        small = _resize_rgb(frame, dst_w, dst_h) if width > max_width else frame
+
     buf = io.BytesIO()
     Image.fromarray(small, mode="RGB").save(buf, format="JPEG", quality=quality, optimize=False)
     return buf.getvalue()
@@ -200,14 +238,14 @@ def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     return ImageFont.load_default()
 
 
-def render_status_card(
+def render_status_card_i420(
     width: int,
     height: int,
     title: str,
     subtitle: str,
     accent: tuple[int, int, int] = (56, 189, 248),
 ) -> np.ndarray:
-    """Render a clean dark standby / pause card at target virtual camera resolution."""
+    """Render a clean dark standby / pause card directly as I420 (YUV420P)."""
     img = Image.new("RGB", (width, height), (13, 17, 23))
     draw = ImageDraw.Draw(img)
 
@@ -232,4 +270,4 @@ def render_status_card(
     sw = sb[2] - sb[0]
     draw.text((cx - sw // 2, cy + r + int(height * 0.125)), subtitle, fill=(148, 163, 184), font=font_sub)
 
-    return np.asarray(img, dtype=np.uint8)
+    return rgb_to_i420(np.asarray(img, dtype=np.uint8))

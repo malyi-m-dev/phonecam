@@ -1,4 +1,4 @@
-"""Async HTTP (PC Dashboard) + HTTPS (Phone PWA + WebRTC) server."""
+"""Async HTTP (PC Dashboard + USB Phone) + HTTPS (LAN Phone PWA + WebRTC + WebCodecs H.264) server."""
 
 from __future__ import annotations
 
@@ -11,24 +11,27 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+import av
 import qrcode
-from aiohttp import web
+from aiohttp import WSMsgType, web
 from aiortc import RTCConfiguration, RTCDataChannel, RTCPeerConnection, RTCSessionDescription
 from aiortc.mediastreams import MediaStreamError
 
+from phonecam.adb_usb import list_adb_devices, setup_android_usb
 from phonecam.certs import ensure_tls_context
 from phonecam.network import discover_lan_interfaces
 from phonecam.paths import get_static_dir
-from phonecam.processing import process_frame
+from phonecam.processing import process_av_frame_to_i420
 from phonecam.state import AppState
 from phonecam.vcam import VirtualCameraWorker
+from phonecam.webrtc_tuning import apply_webrtc_lan_tuning, configure_h264_decoder_context
 from phonecam.winutil import install_driver, uninstall_driver
 
 logger = logging.getLogger("phonecam.server")
 
 
-def _tune_sdp_bitrate(sdp: str, max_bitrate_kbps: int = 16000) -> str:
-    """Hint high video bitrate in SDP so WebRTC keeps sharp 1080p/4K on LAN."""
+def _tune_sdp_bitrate(sdp: str, max_bitrate_kbps: int = 25000) -> str:
+    """Hint high video bitrate in SDP so WebRTC ramps immediately to crisp 1080p/4K on LAN."""
     lines = sdp.splitlines()
     out: list[str] = []
     in_video = False
@@ -46,14 +49,18 @@ def _tune_sdp_bitrate(sdp: str, max_bitrate_kbps: int = 16000) -> str:
             out.append(line)
             if not added_b:
                 out.append(f"b=AS:{max_bitrate_kbps}")
+                out.append(f"b=TIAS:{max_bitrate_kbps * 1000}")
                 added_b = True
             continue
-        if in_video and line.startswith("b=AS:"):
+        if in_video and (line.startswith("b=AS:") or line.startswith("b=TIAS:")):
             continue
         if in_video and line.startswith("a=fmtp:"):
-            # Encourage immediate high start bitrate for Chrome/Safari
             if "x-google-start-bitrate" not in line and "apt=" not in line:
-                line = f"{line};x-google-min-bitrate=2000;x-google-start-bitrate=8000;x-google-max-bitrate={max_bitrate_kbps}"
+                line = (
+                    f"{line};x-google-min-bitrate=4000;"
+                    f"x-google-start-bitrate=12000;"
+                    f"x-google-max-bitrate={max_bitrate_kbps}"
+                )
         out.append(line)
 
     return "\r\n".join(out) + "\r\n"
@@ -62,13 +69,13 @@ def _tune_sdp_bitrate(sdp: str, max_bitrate_kbps: int = 16000) -> str:
 class PhoneCamServer:
     def __init__(
         self,
-        project_dir: Path,
+        data_dir: Path,
         state: AppState,
         vcam: VirtualCameraWorker,
         http_port: int = 8080,
         https_port: int = 8443,
     ) -> None:
-        self._project_dir = project_dir
+        self._data_dir = data_dir
         self._state = state
         self._vcam = vcam
         self._http_port = http_port
@@ -77,8 +84,9 @@ class PhoneCamServer:
         self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="frame-proc")
         self._pc: Optional[RTCPeerConnection] = None
         self._dc: Optional[RTCDataChannel] = None
+        self._ws_phone: Optional[web.WebSocketResponse] = None
         self._track_task: Optional[asyncio.Task[Any]] = None
-        self._pc_lock = asyncio.Lock()
+        self._session_lock = asyncio.Lock()
 
         self._http_runner: Optional[web.AppRunner] = None
         self._https_runner: Optional[web.AppRunner] = None
@@ -95,16 +103,25 @@ class PhoneCamServer:
         return ips
 
     async def start(self) -> None:
+        apply_webrtc_lan_tuning()
+
         self._state.http_port = self._http_port
         self._state.https_port = self._https_port
 
         ips = self._refresh_network()
-        ssl_ctx, ca_path = ensure_tls_context(self._project_dir / "certs", ips)
+        ssl_ctx, ca_path = ensure_tls_context(self._data_dir / "certs", ips)
         self._ca_cert_path = ca_path
 
-        # 1. Local HTTP Dashboard Server (127.0.0.1 — no cert warning on PC)
+        # 1. Local HTTP Server (127.0.0.1 — PC Dashboard + Android USB via `adb reverse`)
         dash_app = web.Application()
         dash_app.router.add_get("/", self._handle_dashboard_html)
+        dash_app.router.add_get("/cam", self._handle_phone_html)
+        dash_app.router.add_get("/manifest.json", self._handle_manifest)
+        dash_app.router.add_get("/ca.crt", self._handle_ca_cert)
+        dash_app.router.add_get("/api/ping", self._handle_ping)
+        dash_app.router.add_post("/api/offer", self._handle_webrtc_offer)
+        dash_app.router.add_get("/ws/h264", self._handle_ws_h264)
+
         dash_app.router.add_get("/api/status", self._handle_status)
         dash_app.router.add_post("/api/settings", self._handle_update_settings)
         dash_app.router.add_post("/api/settings/reset", self._handle_reset_settings)
@@ -112,6 +129,8 @@ class PhoneCamServer:
         dash_app.router.add_post("/api/vcam/reconnect", self._handle_vcam_reconnect)
         dash_app.router.add_post("/api/driver/install", self._handle_driver_install)
         dash_app.router.add_post("/api/driver/uninstall", self._handle_driver_uninstall)
+        dash_app.router.add_get("/api/adb/devices", self._handle_adb_devices)
+        dash_app.router.add_post("/api/adb/connect", self._handle_adb_connect)
         dash_app.router.add_get("/api/qr.png", self._handle_qr_png)
         dash_app.router.add_get("/preview.mjpg", self._handle_preview_mjpg)
 
@@ -120,7 +139,7 @@ class PhoneCamServer:
         http_site = web.TCPSite(self._http_runner, "127.0.0.1", self._http_port)
         await http_site.start()
 
-        # 2. LAN HTTPS Phone PWA + WebRTC Signaling Server (0.0.0.0)
+        # 2. LAN HTTPS Server (0.0.0.0 — iPhone Safari & Android Chrome over Wi-Fi)
         phone_app = web.Application()
         phone_app.router.add_get("/", self._handle_phone_redirect)
         phone_app.router.add_get("/cam", self._handle_phone_html)
@@ -128,6 +147,7 @@ class PhoneCamServer:
         phone_app.router.add_get("/ca.crt", self._handle_ca_cert)
         phone_app.router.add_get("/api/ping", self._handle_ping)
         phone_app.router.add_post("/api/offer", self._handle_webrtc_offer)
+        phone_app.router.add_get("/ws/h264", self._handle_ws_h264)
 
         self._https_runner = web.AppRunner(phone_app, access_log=None)
         await self._https_runner.setup()
@@ -140,14 +160,14 @@ class PhoneCamServer:
     async def stop(self) -> None:
         self._shutting_down = True
         self._vcam.wake_preview_watchers()
-        await self._close_peer()
+        await self._close_active_session()
         if self._https_runner:
             await self._https_runner.cleanup()
         if self._http_runner:
             await self._http_runner.cleanup()
         self._executor.shutdown(wait=False, cancel_futures=True)
 
-    async def _close_peer(self) -> None:
+    async def _close_active_session(self) -> None:
         if self._track_task and not self._track_task.done():
             self._track_task.cancel()
             try:
@@ -165,10 +185,19 @@ class PhoneCamServer:
             except Exception:
                 pass
 
+        if self._ws_phone is not None:
+            ws = self._ws_phone
+            self._ws_phone = None
+            if not ws.closed:
+                try:
+                    await ws.close()
+                except Exception:
+                    pass
+
         self._state.set_phone_connected(False)
         self._vcam.clear_live_frame()
 
-    # ---------- Phone HTTPS Handlers ----------
+    # ---------- Phone Handlers (HTTPS Wi-Fi + HTTP USB) ----------
 
     async def _handle_phone_redirect(self, request: web.Request) -> web.StreamResponse:
         raise web.HTTPFound("/cam")
@@ -200,6 +229,94 @@ class PhoneCamServer:
     async def _handle_ping(self, request: web.Request) -> web.Response:
         return web.json_response({"ok": True})
 
+    # ---------- Ultra-Low-Latency WebCodecs H.264 over WebSocket ----------
+
+    async def _handle_ws_h264(self, request: web.Request) -> web.WebSocketResponse:
+        """Receives hardware-encoded Annex-B H.264 access units directly over WebSocket (USB or Wi-Fi)."""
+        ws = web.WebSocketResponse(max_msg_size=8 * 1024 * 1024, heartbeat=15.0)
+        await ws.prepare(request)
+
+        is_usb = request.query.get("usb") == "1" or (request.remote in ("127.0.0.1", "::1") and not request.secure)
+        transport_label = "webcodecs-usb" if is_usb else "webcodecs-wifi"
+        device_name = str(request.query.get("device", "Phone"))[:80]
+
+        async with self._session_lock:
+            await self._close_active_session()
+            self._ws_phone = ws
+            self._state.set_phone_connected(True, device_name=device_name, transport=transport_label)
+            self._state.update_phone_telemetry({"codec": "H264 WebCodecs", "transport": transport_label})
+
+        logger.info("WebCodecs H.264 stream opened (%s, device=%s)", transport_label, device_name)
+
+        decoder = configure_h264_decoder_context(av.CodecContext.create("h264", "r"))
+        loop = asyncio.get_running_loop()
+
+        fps_count = 0
+        fps_win_start = time.monotonic()
+        current_fps = 0.0
+
+        def _decode_and_push(raw_bytes: bytes, settings_snap: Any) -> tuple[int, int]:
+            """Decode Annex-B H.264 packet in worker thread (always decode in order to keep references valid)."""
+            pkt = av.Packet(raw_bytes)
+            frames = decoder.decode(pkt)
+            if not frames:
+                return 0, 0
+            # Push only the newest frame from this access unit
+            f = frames[-1]
+            i420 = process_av_frame_to_i420(f, settings_snap)
+            self._vcam.submit_frame(i420)
+            return f.width, f.height
+
+        try:
+            async for msg in ws:
+                if self._ws_phone is not ws or self._shutting_down:
+                    break
+                if msg.type == WSMsgType.BINARY:
+                    if not msg.data:
+                        continue
+                    settings_snap = self._state.get_settings_snapshot()
+                    try:
+                        w, h = await loop.run_in_executor(self._executor, _decode_and_push, msg.data, settings_snap)
+                    except av.error.InvalidDataError:
+                        # Waiting for next IDR keyframe
+                        continue
+                    except Exception as exc:
+                        logger.debug("H264 decode skip: %s", exc)
+                        continue
+
+                    if w > 0 and h > 0:
+                        fps_count += 1
+                        now = time.monotonic()
+                        dt = now - fps_win_start
+                        if dt >= 1.0:
+                            current_fps = fps_count / dt
+                            fps_count = 0
+                            fps_win_start = now
+                        self._state.record_incoming_frame(w, h, current_fps)
+
+                elif msg.type == WSMsgType.TEXT:
+                    try:
+                        data = json.loads(msg.data)
+                        if data.get("type") == "telemetry":
+                            payload = dict(data.get("payload", {}))
+                            payload.setdefault("transport", transport_label)
+                            self._state.update_phone_telemetry(payload)
+                    except Exception:
+                        pass
+                elif msg.type in (WSMsgType.ERROR, WSMsgType.CLOSE):
+                    break
+        except asyncio.CancelledError:
+            pass
+        finally:
+            logger.info("WebCodecs H.264 stream closed (%s)", transport_label)
+            if self._ws_phone is ws:
+                self._ws_phone = None
+                self._state.set_phone_connected(False)
+                self._vcam.clear_live_frame()
+        return ws
+
+    # ---------- Upgraded WebRTC (H.264 High Profile Level 5.1 + Fixed 25Mbps REMB) ----------
+
     async def _handle_webrtc_offer(self, request: web.Request) -> web.Response:
         try:
             body = await request.json()
@@ -209,10 +326,9 @@ class PhoneCamServer:
         except Exception as exc:
             return web.json_response({"error": f"Invalid offer payload: {exc}"}, status=400)
 
-        async with self._pc_lock:
-            await self._close_peer()
+        async with self._session_lock:
+            await self._close_active_session()
 
-            # Local LAN peer — no STUN/TURN needed
             pc = RTCPeerConnection(configuration=RTCConfiguration(iceServers=[]))
             self._pc = pc
 
@@ -222,11 +338,10 @@ class PhoneCamServer:
                 if pc is not self._pc:
                     return
                 if pc.connectionState == "connected":
-                    self._state.set_phone_connected(True, device_name=device_name)
-                elif pc.connectionState in ("failed", "closed", "disconnected"):
-                    if pc.connectionState in ("failed", "closed"):
-                        self._state.set_phone_connected(False)
-                        self._vcam.clear_live_frame()
+                    self._state.set_phone_connected(True, device_name=device_name, transport="webrtc")
+                elif pc.connectionState in ("failed", "closed"):
+                    self._state.set_phone_connected(False)
+                    self._vcam.clear_live_frame()
 
             @pc.on("datachannel")
             def on_datachannel(channel: RTCDataChannel) -> None:
@@ -242,7 +357,9 @@ class PhoneCamServer:
                     try:
                         data = json.loads(message)
                         if data.get("type") == "telemetry":
-                            self._state.update_phone_telemetry(data.get("payload", {}))
+                            payload = dict(data.get("payload", {}))
+                            payload.setdefault("transport", "webrtc")
+                            self._state.update_phone_telemetry(payload)
                     except Exception:
                         pass
 
@@ -256,17 +373,23 @@ class PhoneCamServer:
                 logger.info("Incoming WebRTC track: %s", track.kind)
                 if track.kind != "video" or pc is not self._pc:
                     return
-                self._state.set_phone_connected(True, device_name=device_name)
+                self._state.set_phone_connected(True, device_name=device_name, transport="webrtc")
                 self._track_task = asyncio.create_task(self._consume_video_track(pc, track))
 
             offer = RTCSessionDescription(sdp=sdp, type=sdp_type)
             await pc.setRemoteDescription(offer)
 
             answer = await pc.createAnswer()
-            tuned_sdp = _tune_sdp_bitrate(answer.sdp, max_bitrate_kbps=20000)
+            tuned_sdp = _tune_sdp_bitrate(answer.sdp, max_bitrate_kbps=25000)
             await pc.setLocalDescription(RTCSessionDescription(sdp=tuned_sdp, type=answer.type))
 
-            # Wait briefly for ICE gathering to finish (non-trickle = 1 single HTTP roundtrip!)
+            # Log negotiated video codec for transparency
+            for line in pc.localDescription.sdp.splitlines():
+                if line.startswith("a=fmtp:") and "profile-level-id" in line:
+                    logger.info("Negotiated H.264 SDP: %s", line)
+                    self._state.update_phone_telemetry({"codec": line.split("profile-level-id=", 1)[-1][:6].upper()})
+                    break
+
             for _ in range(50):
                 if pc.iceGatheringState == "complete":
                     break
@@ -282,9 +405,9 @@ class PhoneCamServer:
         fps_win_start = time.monotonic()
         current_fps = 0.0
 
-        def _process_and_submit(rgb_arr: Any, settings_snap: Any) -> None:
-            out = process_frame(rgb_arr, settings_snap)
-            self._vcam.submit_frame(out)
+        def _process_and_submit(av_frame: av.VideoFrame, settings_snap: Any) -> None:
+            i420 = process_av_frame_to_i420(av_frame, settings_snap)
+            self._vcam.submit_frame(i420)
 
         try:
             while pc is self._pc:
@@ -297,19 +420,17 @@ class PhoneCamServer:
                     fps_count = 0
                     fps_win_start = now
 
-                src_w, src_h = frame.width, frame.height
-                self._state.record_incoming_frame(src_w, src_h, current_fps)
+                self._state.record_incoming_frame(frame.width, frame.height, current_fps)
 
-                # Drop frame if previous frame is still being processed (prevents latency queue buildup)
+                # Never block asyncio event loop with frame conversion; drop stale frames if worker busy
                 if pending_future is not None and not pending_future.done():
                     continue
 
-                rgb = frame.to_ndarray(format="rgb24")
                 settings_snap = self._state.get_settings_snapshot()
                 pending_future = loop.run_in_executor(
                     self._executor,
                     _process_and_submit,
-                    rgb,
+                    frame,
                     settings_snap,
                 )
         except MediaStreamError:
@@ -353,15 +474,26 @@ class PhoneCamServer:
         except Exception:
             return web.json_response({"error": "Invalid JSON"}, status=400)
 
-        dc = self._dc
-        if dc is None or dc.readyState != "open":
-            return web.json_response({"ok": False, "error": "Телефон не подключён"}, status=409)
+        msg = json.dumps({"type": "command", "payload": cmd})
 
-        try:
-            dc.send(json.dumps({"type": "command", "payload": cmd}))
-            return web.json_response({"ok": True})
-        except Exception as exc:
-            return web.json_response({"ok": False, "error": str(exc)}, status=500)
+        # Send via active WebSocket (WebCodecs mode) or WebRTC DataChannel
+        ws = self._ws_phone
+        if ws is not None and not ws.closed:
+            try:
+                await ws.send_str(msg)
+                return web.json_response({"ok": True})
+            except Exception as exc:
+                return web.json_response({"ok": False, "error": str(exc)}, status=500)
+
+        dc = self._dc
+        if dc is not None and dc.readyState == "open":
+            try:
+                dc.send(msg)
+                return web.json_response({"ok": True})
+            except Exception as exc:
+                return web.json_response({"ok": False, "error": str(exc)}, status=500)
+
+        return web.json_response({"ok": False, "error": "Телефон не подключён"}, status=409)
 
     async def _handle_vcam_reconnect(self, request: web.Request) -> web.Response:
         self._vcam.request_reopen()
@@ -382,6 +514,34 @@ class PhoneCamServer:
         self._vcam.request_reopen()
         await asyncio.sleep(0.4)
         return web.json_response({"ok": code == 0, "exit_code": code, "status": self._state.to_status_dict()})
+
+    async def _handle_adb_devices(self, request: web.Request) -> web.Response:
+        loop = asyncio.get_running_loop()
+        adb_path, devices = await loop.run_in_executor(None, list_adb_devices)
+        return web.json_response(
+            {
+                "adb_available": adb_path is not None,
+                "devices": [{"serial": d.serial, "state": d.state, "model": d.model} for d in devices],
+            }
+        )
+
+    async def _handle_adb_connect(self, request: web.Request) -> web.Response:
+        serial = None
+        try:
+            body = await request.json()
+            serial = body.get("serial")
+        except Exception:
+            pass
+        loop = asyncio.get_running_loop()
+        res = await loop.run_in_executor(
+            None,
+            setup_android_usb,
+            self._http_port,
+            self._https_port,
+            serial,
+            True,
+        )
+        return web.json_response(res, status=200 if res.get("ok") else 400)
 
     async def _handle_qr_png(self, request: web.Request) -> web.Response:
         url = request.query.get("url")

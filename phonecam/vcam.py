@@ -1,4 +1,4 @@
-"""Virtual camera output worker (UnityCapture / OBS fallback) with smooth pacing & MJPEG preview."""
+"""Zero-jitter I420 Virtual Camera output worker (event-driven immediate push to UnityCapture/OBS)."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ import numpy as np
 import pyvirtualcam
 from pyvirtualcam import PixelFormat
 
-from phonecam.processing import encode_preview_jpeg, render_status_card
+from phonecam.processing import encode_preview_jpeg, render_status_card_i420
 from phonecam.state import AppState
 
 logger = logging.getLogger("phonecam.vcam")
 
 
 class VirtualCameraWorker:
-    """Owns the Windows virtual camera device and feeds processed frames at a steady cadence."""
+    """Owns the Windows virtual camera device and pushes I420 frames immediately on arrival."""
 
     def __init__(self, state: AppState) -> None:
         self._state = state
@@ -27,15 +27,16 @@ class VirtualCameraWorker:
         self._thread: Optional[threading.Thread] = None
 
         self._frame_lock = threading.Lock()
+        self._frame_cond = threading.Condition(self._frame_lock)
         self._latest_live_frame: Optional[np.ndarray] = None
+        self._live_seq: int = 0
         self._frozen_frame: Optional[np.ndarray] = None
         self._was_frozen: bool = False
         self._last_live_ts: float = 0.0
 
-        # Cached standby & paused cards keyed by (w, h, subtitle)
         self._card_cache: dict[tuple[int, int, str], np.ndarray] = {}
 
-        # Preview JPEG cache (computed lazily only when dashboard clients are watching)
+        # Lazy MJPEG preview cache (computed only while a dashboard client is connected)
         self._preview_lock = threading.Lock()
         self._preview_cond = threading.Condition(self._preview_lock)
         self._preview_watchers: int = 0
@@ -53,27 +54,33 @@ class VirtualCameraWorker:
     def stop(self) -> None:
         self._stop_event.set()
         self._reopen_event.set()
+        with self._frame_cond:
+            self._frame_cond.notify_all()
         with self._preview_cond:
             self._preview_cond.notify_all()
         if self._thread:
             self._thread.join(timeout=3.0)
 
     def request_reopen(self) -> None:
-        """Re-initialize virtual camera (e.g. after resolution change or driver installation)."""
         self._reopen_event.set()
+        with self._frame_cond:
+            self._frame_cond.notify_all()
 
-    def submit_frame(self, rgb: np.ndarray) -> None:
-        """Called by WebRTC receiver whenever a newly processed RGB24 frame is ready."""
+    def submit_frame(self, i420: np.ndarray) -> None:
+        """Called immediately when a decoded frame is ready — wakes vcam thread with <0.1ms latency."""
         now = time.monotonic()
-        with self._frame_lock:
-            self._latest_live_frame = rgb
+        with self._frame_cond:
+            self._latest_live_frame = i420
             self._last_live_ts = now
+            self._live_seq += 1
+            self._frame_cond.notify()
 
     def clear_live_frame(self) -> None:
-        with self._frame_lock:
+        with self._frame_cond:
             self._latest_live_frame = None
             self._frozen_frame = None
             self._was_frozen = False
+            self._frame_cond.notify()
 
     def register_preview_watcher(self) -> None:
         with self._preview_lock:
@@ -99,7 +106,7 @@ class VirtualCameraWorker:
         if kind == "paused":
             key = (w, h, "paused")
             if key not in self._card_cache:
-                self._card_cache[key] = render_status_card(
+                self._card_cache[key] = render_status_card_i420(
                     w, h, "PhoneCam на паузе", "Нажмите «Возобновить» в панели управления", accent=(251, 191, 36)
                 )
             return self._card_cache[key]
@@ -107,7 +114,7 @@ class VirtualCameraWorker:
         sub = f"Отсканируй QR-код  •  {url}" if url else "Открой панель управления PhoneCam"
         key = (w, h, f"standby:{sub}")
         if key not in self._card_cache:
-            self._card_cache[key] = render_status_card(
+            self._card_cache[key] = render_status_card_i420(
                 w, h, "PhoneCam • Ожидание телефона", sub, accent=(56, 189, 248)
             )
         return self._card_cache[key]
@@ -120,7 +127,7 @@ class VirtualCameraWorker:
                     width=width,
                     height=height,
                     fps=fps,
-                    fmt=PixelFormat.RGB,
+                    fmt=PixelFormat.I420,
                     backend=backend,
                 )
                 self._state.set_vcam_status(
@@ -130,7 +137,7 @@ class VirtualCameraWorker:
                     error="",
                 )
                 logger.info(
-                    "Virtual camera opened: %s (backend=%s, %dx%d @ %dfps)",
+                    "Virtual camera opened: %s (backend=%s, I420 %dx%d @ %dfps)",
                     cam.device,
                     cam.backend,
                     width,
@@ -151,42 +158,46 @@ class VirtualCameraWorker:
         logger.warning("No virtual camera driver available yet (%s)", msg)
         return None
 
-    def _pick_output_frame(self, width: int, height: int) -> np.ndarray:
+    def _pick_output_frame(self, width: int, height: int, last_seq: int, timeout: float) -> tuple[np.ndarray, int]:
+        expected_size = width * height * 3 // 2
         settings = self._state.get_settings_snapshot()
 
-        if settings.paused:
-            return self._get_card(width, height, "paused")
-
-        with self._frame_lock:
+        with self._frame_cond:
+            if self._live_seq == last_seq and not self._stop_event.is_set() and not self._reopen_event.is_set():
+                self._frame_cond.wait(timeout=timeout)
+            cur_seq = self._live_seq
             live = self._latest_live_frame
             fresh = live is not None and (time.monotonic() - self._last_live_ts) < 3.5
+
+            if settings.paused:
+                return self._get_card(width, height, "paused"), cur_seq
 
             if settings.frozen:
                 if not self._was_frozen:
                     self._frozen_frame = live.copy() if live is not None else None
                     self._was_frozen = True
-                if self._frozen_frame is not None and self._frozen_frame.shape[:2] == (height, width):
-                    return self._frozen_frame
+                if self._frozen_frame is not None and self._frozen_frame.size == expected_size:
+                    return self._frozen_frame, cur_seq
             else:
                 self._was_frozen = False
                 self._frozen_frame = None
 
-            if fresh and live is not None and live.shape[:2] == (height, width):
-                return live
+            if fresh and live is not None and live.size == expected_size:
+                return live, cur_seq
 
-        return self._get_card(width, height, "standby")
+        return self._get_card(width, height, "standby"), cur_seq
 
-    def _maybe_update_preview(self, frame: np.ndarray) -> None:
+    def _maybe_update_preview(self, frame_i420: np.ndarray, width: int, height: int) -> None:
         now = time.monotonic()
         with self._preview_lock:
             if self._preview_watchers <= 0:
                 return
-            if (now - self._last_preview_encode) < 0.05:  # ~20 fps max for preview
+            if (now - self._last_preview_encode) < 0.055:  # ~18 fps preview max
                 return
             self._last_preview_encode = now
 
         try:
-            jpeg = encode_preview_jpeg(frame, max_width=720, quality=76)
+            jpeg = encode_preview_jpeg(frame_i420, width=width, height=height, is_i420=True, max_width=720, quality=76)
         except Exception:
             return
 
@@ -202,14 +213,16 @@ class VirtualCameraWorker:
             width, height, fps = s.out_width, s.out_height, s.out_fps
             cam = self._open_camera(width, height, fps)
 
-            frame_interval = 1.0 / max(1, fps)
+            idle_interval = 1.0 / max(1, min(fps, 30))
             fps_counter = 0
             fps_window_start = time.monotonic()
+            last_seq = -1
 
             try:
                 while not self._stop_event.is_set() and not self._reopen_event.is_set():
-                    t0 = time.monotonic()
-                    frame = self._pick_output_frame(width, height)
+                    frame, last_seq = self._pick_output_frame(width, height, last_seq, timeout=idle_interval)
+                    if self._stop_event.is_set() or self._reopen_event.is_set():
+                        break
 
                     if cam is not None:
                         try:
@@ -219,7 +232,7 @@ class VirtualCameraWorker:
                             self._state.set_vcam_status("error", error=str(exc))
                             break
 
-                    self._maybe_update_preview(frame)
+                    self._maybe_update_preview(frame, width, height)
 
                     fps_counter += 1
                     elapsed_win = time.monotonic() - fps_window_start
@@ -227,13 +240,6 @@ class VirtualCameraWorker:
                         self._state.vcam_fps = fps_counter / elapsed_win
                         fps_counter = 0
                         fps_window_start = time.monotonic()
-
-                    if cam is not None:
-                        cam.sleep_until_next_frame()
-                    else:
-                        dt = time.monotonic() - t0
-                        sleep_for = max(0.005, frame_interval - dt)
-                        self._reopen_event.wait(timeout=sleep_for)
             finally:
                 if cam is not None:
                     try:

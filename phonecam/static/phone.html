@@ -12,7 +12,7 @@
     :root {
       --bg: #090d14;
       --glass: rgba(15, 23, 42, 0.72);
-      --glass-strong: rgba(15, 23, 42, 0.92);
+      --glass-strong: rgba(15, 23, 42, 0.94);
       --border: rgba(148, 163, 184, 0.22);
       --text: #f8fafc;
       --muted: #94a3b8;
@@ -52,11 +52,8 @@
       display: block;
     }
 
-    video#preview.mirrored {
-      transform: scaleX(-1);
-    }
+    video#preview.mirrored { transform: scaleX(-1); }
 
-    /* Optional composition grid */
     .grid-overlay {
       position: absolute;
       inset: 0;
@@ -70,7 +67,6 @@
     }
     .grid-overlay.visible { opacity: 1; }
 
-    /* Top HUD */
     .hud-top {
       position: absolute;
       top: 0;
@@ -95,9 +91,13 @@
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border: 1px solid var(--border);
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
       letter-spacing: -0.01em;
+      max-width: calc(100vw - 165px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .dot {
@@ -116,14 +116,11 @@
       50% { opacity: 0.35; }
     }
 
-    .hud-actions {
-      display: flex;
-      gap: 8px;
-    }
+    .hud-actions { display: flex; gap: 7px; }
 
     .icon-btn {
-      width: 40px;
-      height: 40px;
+      width: 38px;
+      height: 38px;
       border-radius: 50%;
       border: 1px solid var(--border);
       background: var(--glass);
@@ -133,7 +130,7 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 17px;
+      font-size: 16px;
       cursor: pointer;
     }
     .icon-btn.active {
@@ -142,7 +139,6 @@
       color: var(--accent);
     }
 
-    /* Start Screen Overlay */
     .start-overlay {
       position: absolute;
       inset: 0;
@@ -213,7 +209,6 @@
       line-height: 1.4;
     }
 
-    /* Bottom Dock */
     .hud-bottom {
       position: absolute;
       left: 0;
@@ -278,7 +273,6 @@
       padding: 0 16px;
     }
 
-    /* Settings Sheet */
     .sheet-backdrop {
       position: absolute;
       inset: 0;
@@ -302,7 +296,7 @@
       padding: 16px 18px max(22px, env(safe-area-inset-bottom));
       transform: translateY(105%);
       transition: transform 0.22s ease;
-      max-height: 80dvh;
+      max-height: 82dvh;
       overflow-y: auto;
     }
     .sheet.open { transform: translateY(0); }
@@ -325,9 +319,7 @@
       letter-spacing: 0.04em;
     }
 
-    select, .seg {
-      width: 100%;
-    }
+    select, .seg { width: 100%; }
     select {
       padding: 11px 12px;
       border-radius: 12px;
@@ -349,7 +341,7 @@
       border: 1px solid var(--border);
       background: rgba(30, 41, 59, 0.7);
       color: var(--muted);
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
     }
@@ -368,7 +360,6 @@
       text-decoration: none;
     }
 
-    /* OLED Dim Overlay */
     .dim-overlay {
       position: fixed;
       inset: 0;
@@ -396,7 +387,6 @@
     <video id="preview" autoplay playsinline muted></video>
     <div id="gridOverlay" class="grid-overlay"></div>
 
-    <!-- Top HUD -->
     <div class="hud-top">
       <div class="status-pill">
         <span id="statusDot" class="dot"></span>
@@ -410,16 +400,14 @@
       </div>
     </div>
 
-    <!-- Start Overlay -->
     <div id="startOverlay" class="start-overlay">
       <div class="logo-ring">📷</div>
       <h1>PhoneCam</h1>
-      <p>Full HD / 4K веб-камера для Windows по Wi-Fi. Работает без задержек и водяных знаков.</p>
+      <p id="startSubtitle">Full HD / 4K веб-камера для Windows. H.264 High Profile без задержек и водяных знаков.</p>
       <button id="startBtn" class="primary-btn">Включить камеру</button>
       <div id="startError" class="start-error"></div>
     </div>
 
-    <!-- Bottom Controls -->
     <div class="hud-bottom">
       <div id="zoomBar" class="zoom-bar">
         <span>🔍</span>
@@ -433,7 +421,6 @@
       </div>
     </div>
 
-    <!-- Settings Sheet -->
     <div id="sheetBackdrop" class="sheet-backdrop"></div>
     <div id="settingsSheet" class="sheet">
       <div class="sheet-head">
@@ -467,17 +454,25 @@
       <div class="field">
         <label>Битрейт (качество)</label>
         <div class="seg" id="bitrateSeg">
-          <button data-val="4">4 Мбит</button>
-          <button data-val="8">8 Мбит</button>
-          <button data-val="12" class="active">12 Мбит</button>
-          <button data-val="20">20 Мбит</button>
+          <button data-val="6">6 Мбит</button>
+          <button data-val="12">12 Мбит</button>
+          <button data-val="18" class="active">18 Мбит</button>
+          <button data-val="25">25 Мбит</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Режим передачи</label>
+        <div class="seg" id="transportSeg">
+          <button data-val="auto" class="active">Авто</button>
+          <button data-val="webcodecs">H.264 Ultra</button>
+          <button data-val="webrtc">WebRTC</button>
         </div>
       </div>
 
       <a class="ca-link" href="/ca.crt">Скачать локальный CA-сертификат (убрать предупреждение HTTPS)</a>
     </div>
 
-    <!-- OLED Dim Overlay -->
     <div id="dimOverlay" class="dim-overlay">
       <div class="dim-dot"></div>
       <div id="dimInfo">PhoneCam в эфире</div>
@@ -493,12 +488,17 @@
       '4k':    { w: 3840, h: 2160 },
     };
 
+    const urlParams = new URLSearchParams(location.search);
+    const IS_USB = urlParams.get('usb') === '1' || (location.hostname === 'localhost' && location.protocol === 'http:');
+    const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+
     const els = {
       video: document.getElementById('preview'),
       gridOverlay: document.getElementById('gridOverlay'),
       statusDot: document.getElementById('statusDot'),
       statusText: document.getElementById('statusText'),
       startOverlay: document.getElementById('startOverlay'),
+      startSubtitle: document.getElementById('startSubtitle'),
       startBtn: document.getElementById('startBtn'),
       startError: document.getElementById('startError'),
       flipBtn: document.getElementById('flipBtn'),
@@ -515,6 +515,7 @@
       resSeg: document.getElementById('resSeg'),
       fpsSeg: document.getElementById('fpsSeg'),
       bitrateSeg: document.getElementById('bitrateSeg'),
+      transportSeg: document.getElementById('transportSeg'),
       zoomBar: document.getElementById('zoomBar'),
       zoomSlider: document.getElementById('zoomSlider'),
       zoomVal: document.getElementById('zoomVal'),
@@ -522,12 +523,29 @@
       dimInfo: document.getElementById('dimInfo'),
     };
 
+    if (IS_USB) {
+      els.startSubtitle.textContent = 'Режим USB (кабель) • Прямой аппаратный H.264 без задержек Wi-Fi.';
+    }
+
     const app = {
       running: false,
       stream: null,
+      // WebRTC state
       pc: null,
       dc: null,
       videoSender: null,
+      // WebCodecs H.264 state
+      ws: null,
+      encoder: null,
+      frameReader: null,
+      wcPumpActive: false,
+      wcBytesSent: 0,
+      wcFramesSent: 0,
+      wcLastStatsTs: 0,
+      wcCodecName: '',
+      // Shared state
+      activeTransport: '',
+      transportPref: localStorage.getItem('pc_transport') || 'auto',
       wakeLock: null,
       statsTimer: null,
       reconnectTimer: null,
@@ -538,7 +556,7 @@
       facing: 'environment',
       preset: localStorage.getItem('pc_preset') || '1080p',
       fps: Number(localStorage.getItem('pc_fps') || 30),
-      bitrateMbps: Number(localStorage.getItem('pc_bitrate') || 12),
+      bitrateMbps: Number(localStorage.getItem('pc_bitrate') || 18),
       torchSupported: false,
       torchOn: false,
       opticalZoomSupported: false,
@@ -557,6 +575,10 @@
       if (m && m[1]) return m[1].split('Build')[0].trim();
       if (/Android/i.test(ua)) return 'Android';
       return 'Mobile';
+    }
+
+    function canUseWebCodecs() {
+      return typeof VideoEncoder === 'function' && typeof MediaStreamTrackProcessor === 'function';
     }
 
     function setStatus(kind, text) {
@@ -579,14 +601,15 @@
       for (const b of els.bitrateSeg.querySelectorAll('button')) {
         b.classList.toggle('active', Number(b.dataset.val) === app.bitrateMbps);
       }
+      for (const b of els.transportSeg.querySelectorAll('button')) {
+        b.classList.toggle('active', b.dataset.val === app.transportPref);
+      }
       els.presetQuickBtn.textContent = `${app.preset.toUpperCase()} • ${app.fps}fps`;
     }
 
     async function requestWakeLock() {
       if (!('wakeLock' in navigator)) return;
-      try {
-        app.wakeLock = await navigator.wakeLock.request('screen');
-      } catch (_) {}
+      try { app.wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
     }
 
     async function releaseWakeLock() {
@@ -670,7 +693,7 @@
     }
 
     async function acquireStream(deviceId = '') {
-      // Important on iOS Safari: always stop old video track before opening a new one
+      // Stop old tracks first (required on iOS Safari before switching cameras)
       if (app.stream) {
         for (const t of app.stream.getTracks()) t.stop();
         app.stream = null;
@@ -681,6 +704,7 @@
         width: { ideal: dim.w },
         height: { ideal: dim.h },
         frameRate: { ideal: app.fps, max: 60 },
+        resizeMode: 'none',
       };
 
       if (deviceId) {
@@ -692,8 +716,7 @@
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: false });
-      } catch (err) {
-        // Fallback without exact deviceId / strict fps if device rejects constraints
+      } catch (_) {
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: app.facing },
@@ -706,7 +729,7 @@
 
       const track = stream.getVideoTracks()[0];
       if ('contentHint' in track) {
-        track.contentHint = 'motion';
+        track.contentHint = app.fps >= 50 ? 'motion' : 'detail';
       }
 
       app.stream = stream;
@@ -718,75 +741,33 @@
       return track;
     }
 
-    async function applySenderQuality(sender) {
-      if (!sender || typeof sender.getParameters !== 'function') return;
-      try {
-        const params = sender.getParameters();
-        if (!params.encodings || params.encodings.length === 0) {
-          params.encodings = [{}];
-        }
-        params.degradationPreference = 'maintain-resolution';
-        params.encodings[0].maxBitrate = app.bitrateMbps * 1_000_000;
-        params.encodings[0].maxFramerate = app.fps;
-        params.encodings[0].scaleResolutionDownBy = 1;
-        await sender.setParameters(params);
-      } catch (_) {}
-    }
-
-    function preferH264Codec(transceiver) {
-      try {
-        if (!RTCRtpSender.getCapabilities || !transceiver.setCodecPreferences) return;
-        const codecs = RTCRtpSender.getCapabilities('video')?.codecs || [];
-        const h264 = codecs.filter(c => c.mimeType.toLowerCase() === 'video/h264');
-        const others = codecs.filter(c => c.mimeType.toLowerCase() !== 'video/h264');
-        if (h264.length > 0) {
-          transceiver.setCodecPreferences([...h264, ...others]);
-        }
-      } catch (_) {}
-    }
-
-    function waitIceGathering(pc, timeoutMs = 2500) {
-      return new Promise(resolve => {
-        if (pc.iceGatheringState === 'complete') return resolve();
-        const timer = setTimeout(() => {
-          pc.removeEventListener('icegatheringstatechange', onChange);
-          resolve();
-        }, timeoutMs);
-        function onChange() {
-          if (pc.iceGatheringState === 'complete') {
-            clearTimeout(timer);
-            pc.removeEventListener('icegatheringstatechange', onChange);
-            resolve();
-          }
-        }
-        pc.addEventListener('icegatheringstatechange', onChange);
-      });
-    }
-
     function sendTelemetry() {
-      if (!app.dc || app.dc.readyState !== 'open') return;
-      try {
-        app.dc.send(JSON.stringify({
-          type: 'telemetry',
-          payload: {
-            device_name: detectDeviceName(),
-            cameras: app.cameras,
-            active_camera_id: app.activeCameraId,
-            facing: app.facing,
-            preset: app.preset,
-            target_fps: app.fps,
-            bitrate_mbps: app.bitrateMbps,
-            dim_mode: app.dimMode,
-            torch_supported: app.torchSupported,
-            torch_on: app.torchOn,
-            optical_zoom_supported: app.opticalZoomSupported,
-            optical_zoom: Number(app.opticalZoom),
-            optical_zoom_min: Number(app.opticalZoomMin),
-            optical_zoom_max: Number(app.opticalZoomMax),
-            battery: app.battery,
-          },
-        }));
-      } catch (_) {}
+      const payload = {
+        device_name: detectDeviceName(),
+        transport: app.activeTransport,
+        codec: app.wcCodecName || undefined,
+        cameras: app.cameras,
+        active_camera_id: app.activeCameraId,
+        facing: app.facing,
+        preset: app.preset,
+        target_fps: app.fps,
+        bitrate_mbps: app.bitrateMbps,
+        dim_mode: app.dimMode,
+        torch_supported: app.torchSupported,
+        torch_on: app.torchOn,
+        optical_zoom_supported: app.opticalZoomSupported,
+        optical_zoom: Number(app.opticalZoom),
+        optical_zoom_min: Number(app.opticalZoomMin),
+        optical_zoom_max: Number(app.opticalZoomMax),
+        battery: app.battery,
+      };
+      const msg = JSON.stringify({ type: 'telemetry', payload });
+
+      if (app.ws && app.ws.readyState === WebSocket.OPEN) {
+        try { app.ws.send(msg); } catch (_) {}
+      } else if (app.dc && app.dc.readyState === 'open') {
+        try { app.dc.send(msg); } catch (_) {}
+      }
     }
 
     async function handleRemoteCommand(cmd) {
@@ -815,7 +796,7 @@
             app.bitrateMbps = Number(cmd.bitrate_mbps);
             localStorage.setItem('pc_bitrate', String(app.bitrateMbps));
             syncSegmentedUI();
-            await applySenderQuality(app.videoSender);
+            await updateBitrateLive();
             sendTelemetry();
           }
           break;
@@ -831,18 +812,227 @@
       }
     }
 
-    async function connectWebRTC() {
+    // ---------- Transport A: Ultra-Low-Latency WebCodecs H.264 over WebSocket ----------
+
+    async function stopWebCodecs() {
+      app.wcPumpActive = false;
+      if (app.frameReader) {
+        try { await app.frameReader.cancel(); } catch (_) {}
+        app.frameReader = null;
+      }
+      if (app.encoder) {
+        try { if (app.encoder.state !== 'closed') app.encoder.close(); } catch (_) {}
+        app.encoder = null;
+      }
+      if (app.ws) {
+        const ws = app.ws;
+        app.ws = null;
+        try { ws.close(); } catch (_) {}
+      }
+    }
+
+    async function pickH264EncoderConfig(width, height, fps, bitrateBps) {
+      // High Profile L5.1 -> High L4.2 -> Main L4.2 -> Constrained Baseline L4.2
+      const codecs = ['avc1.640033', 'avc1.64002a', 'avc1.4d002a', 'avc1.42e02a', 'avc1.42001f'];
+      for (const codec of codecs) {
+        const cfg = {
+          codec,
+          width,
+          height,
+          bitrate: bitrateBps,
+          framerate: fps,
+          latencyMode: 'realtime',
+          bitrateMode: 'variable',
+          hardwareAcceleration: 'prefer-hardware',
+          avc: { format: 'annexb' },
+        };
+        try {
+          const support = await VideoEncoder.isConfigSupported(cfg);
+          if (support.supported) return cfg;
+        } catch (_) {}
+      }
+      return null;
+    }
+
+    async function connectWebCodecs() {
+      await stopWebCodecs();
+      await stopWebRTC();
+      if (!app.stream || !app.running) return false;
+
+      const track = app.stream.getVideoTracks()[0];
+      const sets = track.getSettings ? track.getSettings() : {};
+      const width = sets.width || PRESETS[app.preset]?.w || 1920;
+      const height = sets.height || PRESETS[app.preset]?.h || 1080;
+
+      const encCfg = await pickH264EncoderConfig(width, height, app.fps, app.bitrateMbps * 1_000_000);
+      if (!encCfg) return false;
+
+      setStatus('connecting', IS_USB ? 'Подключение по USB...' : 'Подключение H.264...');
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${proto}//${location.host}/ws/h264?usb=${IS_USB ? '1' : '0'}&device=${encodeURIComponent(detectDeviceName())}`;
+
+      const ws = await new Promise((resolve, reject) => {
+        const sock = new WebSocket(wsUrl);
+        sock.binaryType = 'arraybuffer';
+        const timer = setTimeout(() => {
+          try { sock.close(); } catch (_) {}
+          reject(new Error('WS timeout'));
+        }, 2500);
+        sock.onopen = () => { clearTimeout(timer); resolve(sock); };
+        sock.onerror = () => { clearTimeout(timer); reject(new Error('WS error')); };
+      });
+
+      app.ws = ws;
+      app.activeTransport = IS_USB ? 'webcodecs-usb' : 'webcodecs-wifi';
+      app.wcCodecName = `H.264 ${encCfg.codec.slice(5).toUpperCase()}`;
+      app.wcBytesSent = 0;
+      app.wcFramesSent = 0;
+      app.wcLastStatsTs = performance.now();
+
+      ws.onmessage = (ev) => {
+        if (typeof ev.data !== 'string') return;
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'command') handleRemoteCommand(msg.payload);
+        } catch (_) {}
+      };
+      ws.onclose = () => {
+        if (app.ws === ws && app.running) {
+          setStatus('connecting', 'Переподключение...');
+          scheduleReconnect();
+        }
+      };
+
+      const encoder = new VideoEncoder({
+        output: (chunk) => {
+          if (!app.ws || app.ws.readyState !== WebSocket.OPEN) return;
+          if (app.ws.bufferedAmount > 4 * 1024 * 1024) return;
+          const buf = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(buf);
+          app.ws.send(buf);
+          app.wcBytesSent += buf.byteLength;
+          app.wcFramesSent += 1;
+        },
+        error: () => {
+          if (app.running) scheduleReconnect();
+        },
+      });
+      encoder.configure(encCfg);
+      app.encoder = encoder;
+
+      setStatus('live', IS_USB ? 'USB H.264' : 'H.264 Ultra');
+      sendTelemetry();
+
+      // Pump raw VideoFrames directly from hardware camera track
+      const processor = new MediaStreamTrackProcessor({ track });
+      const reader = processor.readable.getReader();
+      app.frameReader = reader;
+      app.wcPumpActive = true;
+
+      let frameIdx = 0;
+      const keyInterval = Math.max(30, app.fps * 2);
+
+      (async () => {
+        try {
+          while (app.wcPumpActive && app.running && app.encoder === encoder) {
+            const { value: frame, done } = await reader.read();
+            if (done || !frame) break;
+            // Drop frame BEFORE encoding if encoder queue has >2 frames (guarantees zero latency drift)
+            if (encoder.state !== 'configured' || encoder.encodeQueueSize > 2) {
+              frame.close();
+              continue;
+            }
+            const keyFrame = (frameIdx % keyInterval) === 0;
+            frameIdx++;
+            try {
+              encoder.encode(frame, { keyFrame });
+            } finally {
+              frame.close();
+            }
+          }
+        } catch (_) {}
+      })();
+
+      return true;
+    }
+
+    // ---------- Transport B: Upgraded WebRTC (H.264 High Profile Level 5.1) ----------
+
+    async function stopWebRTC() {
       if (app.pc) {
         try { app.pc.close(); } catch (_) {}
         app.pc = null;
         app.dc = null;
         app.videoSender = null;
       }
+    }
+
+    async function applySenderQuality(sender) {
+      if (!sender || typeof sender.getParameters !== 'function') return;
+      try {
+        const params = sender.getParameters();
+        if (!params.encodings || params.encodings.length === 0) {
+          params.encodings = [{}];
+        }
+        params.degradationPreference = 'maintain-resolution';
+        params.encodings[0].maxBitrate = app.bitrateMbps * 1_000_000;
+        params.encodings[0].maxFramerate = app.fps;
+        params.encodings[0].scaleResolutionDownBy = 1;
+        params.encodings[0].priority = 'high';
+        params.encodings[0].networkPriority = 'high';
+        await sender.setParameters(params);
+      } catch (_) {}
+    }
+
+    function preferH264HighProfile(transceiver) {
+      try {
+        if (!RTCRtpSender.getCapabilities || !transceiver.setCodecPreferences) return;
+        const codecs = RTCRtpSender.getCapabilities('video')?.codecs || [];
+        const score = (c) => {
+          const mime = (c.mimeType || '').toLowerCase();
+          if (mime !== 'video/h264') return 0;
+          const fmtp = (c.sdpFmtpLine || '').toLowerCase();
+          if (fmtp.includes('640c')) return 100; // Constrained High (Apple VideoToolbox / Chrome)
+          if (fmtp.includes('6400')) return 90;  // High
+          if (fmtp.includes('4d00')) return 80;  // Main
+          if (fmtp.includes('42e0')) return 70;  // Constrained Baseline
+          return 60;
+        };
+        const sorted = [...codecs].sort((a, b) => score(b) - score(a));
+        if (score(sorted[0]) > 0) {
+          transceiver.setCodecPreferences(sorted);
+        }
+      } catch (_) {}
+    }
+
+    function waitIceGathering(pc, timeoutMs = 2500) {
+      return new Promise(resolve => {
+        if (pc.iceGatheringState === 'complete') return resolve();
+        const timer = setTimeout(() => {
+          pc.removeEventListener('icegatheringstatechange', onChange);
+          resolve();
+        }, timeoutMs);
+        function onChange() {
+          if (pc.iceGatheringState === 'complete') {
+            clearTimeout(timer);
+            pc.removeEventListener('icegatheringstatechange', onChange);
+            resolve();
+          }
+        }
+        pc.addEventListener('icegatheringstatechange', onChange);
+      });
+    }
+
+    async function connectWebRTC() {
+      await stopWebCodecs();
+      await stopWebRTC();
       if (!app.stream || !app.running) return;
 
-      setStatus('connecting', 'Подключение к ПК...');
+      setStatus('connecting', 'Подключение WebRTC...');
       const pc = new RTCPeerConnection({ iceServers: [] });
       app.pc = pc;
+      app.activeTransport = 'webrtc';
+      app.wcCodecName = '';
 
       const dc = pc.createDataChannel('control');
       app.dc = dc;
@@ -857,14 +1047,14 @@
       const track = app.stream.getVideoTracks()[0];
       const transceiver = pc.addTransceiver(track, { direction: 'sendonly', streams: [app.stream] });
       app.videoSender = transceiver.sender;
-      preferH264Codec(transceiver);
+      preferH264HighProfile(transceiver);
       await applySenderQuality(app.videoSender);
 
       pc.onconnectionstatechange = () => {
         if (pc !== app.pc) return;
         const st = pc.connectionState;
         if (st === 'connected') {
-          setStatus('live', 'В эфире');
+          setStatus('live', 'WebRTC H.264');
           sendTelemetry();
         } else if (st === 'disconnected' || st === 'failed') {
           setStatus('connecting', 'Переподключение...');
@@ -885,12 +1075,34 @@
           device_name: detectDeviceName(),
         }),
       });
-      if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status}`);
-      }
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const answer = await resp.json();
       await pc.setRemoteDescription(new RTCSessionDescription(answer));
       await applySenderQuality(app.videoSender);
+    }
+
+    async function connectBestTransport() {
+      const wantWebCodecs =
+        canUseWebCodecs() &&
+        (app.transportPref === 'webcodecs' || (app.transportPref === 'auto' && (IS_USB || !IS_IOS)));
+
+      if (wantWebCodecs) {
+        try {
+          const ok = await connectWebCodecs();
+          if (ok) return;
+        } catch (_) {
+          // Graceful fallback to WebRTC (e.g. if wss:// blocked by self-signed cert)
+        }
+      }
+      await connectWebRTC();
+    }
+
+    async function updateBitrateLive() {
+      if (app.activeTransport.startsWith('webcodecs') && app.encoder && app.encoder.state === 'configured') {
+        await connectWebCodecs();
+      } else if (app.videoSender) {
+        await applySenderQuality(app.videoSender);
+      }
     }
 
     function scheduleReconnect() {
@@ -899,18 +1111,43 @@
         app.reconnectTimer = null;
         if (!app.running) return;
         try {
-          await connectWebRTC();
+          await connectBestTransport();
         } catch (_) {
           scheduleReconnect();
         }
-      }, 2000);
+      }, 1800);
     }
 
     function startStatsLoop() {
       stopStatsLoop();
       app.lastBytesSent = 0;
       app.lastStatsTs = 0;
+
       app.statsTimer = setInterval(async () => {
+        if (!app.running) return;
+
+        // WebCodecs stats
+        if (app.ws && app.ws.readyState === WebSocket.OPEN) {
+          const now = performance.now();
+          const dt = (now - app.wcLastStatsTs) / 1000;
+          if (dt >= 0.8) {
+            const mbps = ((app.wcBytesSent * 8) / dt / 1_000_000).toFixed(1);
+            const fps = Math.round(app.wcFramesSent / dt);
+            app.wcBytesSent = 0;
+            app.wcFramesSent = 0;
+            app.wcLastStatsTs = now;
+            const track = app.stream?.getVideoTracks()[0];
+            const sets = track?.getSettings ? track.getSettings() : {};
+            const res = sets.width && sets.height ? `${sets.width}×${sets.height}` : '';
+            const prefix = IS_USB ? 'USB' : 'H264';
+            const label = [prefix, res, `${fps}fps`, `${mbps} Мбит`].filter(Boolean).join(' • ');
+            setStatus('live', label);
+            els.dimInfo.textContent = `PhoneCam • ${label}`;
+          }
+          return;
+        }
+
+        // WebRTC stats
         if (!app.pc || app.pc.connectionState !== 'connected') return;
         try {
           const stats = await app.pc.getStats();
@@ -919,12 +1156,8 @@
           let res = '';
           stats.forEach(rep => {
             if (rep.type === 'outbound-rtp' && rep.kind === 'video') {
-              if (rep.frameWidth && rep.frameHeight) {
-                res = `${rep.frameWidth}×${rep.frameHeight}`;
-              }
-              if (rep.framesPerSecond) {
-                fps = `${Math.round(rep.framesPerSecond)}fps`;
-              }
+              if (rep.frameWidth && rep.frameHeight) res = `${rep.frameWidth}×${rep.frameHeight}`;
+              if (rep.framesPerSecond) fps = `${Math.round(rep.framesPerSecond)}fps`;
               if (rep.bytesSent && rep.timestamp) {
                 if (app.lastStatsTs > 0 && rep.timestamp > app.lastStatsTs) {
                   const dt = (rep.timestamp - app.lastStatsTs) / 1000;
@@ -943,7 +1176,7 @@
             els.dimInfo.textContent = `PhoneCam • ${label}`;
           }
         } catch (_) {}
-      }, 1500);
+      }, 1400);
     }
 
     function stopStatsLoop() {
@@ -956,7 +1189,7 @@
     async function startAll() {
       els.startError.style.display = 'none';
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        showStartError('Браузер заблокировал доступ к камере. Убедись, что страница открыта по HTTPS.');
+        showStartError('Браузер заблокировал доступ к камере. Убедись, что страница открыта по HTTPS (или по USB через localhost).');
         return;
       }
       try {
@@ -965,7 +1198,7 @@
         await acquireStream(app.activeCameraId);
         els.startOverlay.classList.add('hidden');
         await requestWakeLock();
-        await connectWebRTC();
+        await connectBestTransport();
         startStatsLoop();
       } catch (err) {
         app.running = false;
@@ -983,12 +1216,8 @@
       stopStatsLoop();
       setDimMode(false);
       await releaseWakeLock();
-      if (app.pc) {
-        try { app.pc.close(); } catch (_) {}
-        app.pc = null;
-        app.dc = null;
-        app.videoSender = null;
-      }
+      await stopWebCodecs();
+      await stopWebRTC();
       if (app.stream) {
         for (const t of app.stream.getTracks()) t.stop();
         app.stream = null;
@@ -1002,14 +1231,16 @@
       if (!app.running) return;
       try {
         const track = await acquireStream(deviceId);
-        if (app.videoSender && app.pc && app.pc.connectionState === 'connected') {
+        if (app.activeTransport.startsWith('webcodecs')) {
+          await connectWebCodecs();
+        } else if (app.videoSender && app.pc && app.pc.connectionState === 'connected') {
           await app.videoSender.replaceTrack(track);
           await applySenderQuality(app.videoSender);
         } else {
-          await connectWebRTC();
+          await connectBestTransport();
         }
         sendTelemetry();
-      } catch (err) {
+      } catch (_) {
         setStatus('error', 'Ошибка смены камеры');
       }
     }
@@ -1057,7 +1288,6 @@
       els.settingsSheet.classList.toggle('open', open);
     }
 
-    // Event wiring
     els.startBtn.addEventListener('click', startAll);
     els.stopBtn.addEventListener('click', stopAll);
     els.flipBtn.addEventListener('click', flipCamera);
@@ -1074,13 +1304,10 @@
     els.torchBtn.addEventListener('click', () => setTorch(!app.torchOn));
     els.dimBtn.addEventListener('click', () => setDimMode(true));
 
-    // Double-tap OLED black overlay to wake
     let lastDimTap = 0;
     els.dimOverlay.addEventListener('click', () => {
       const now = Date.now();
-      if (now - lastDimTap < 420) {
-        setDimMode(false);
-      }
+      if (now - lastDimTap < 420) setDimMode(false);
       lastDimTap = now;
     });
 
@@ -1113,18 +1340,25 @@
       app.bitrateMbps = Number(btn.dataset.val);
       localStorage.setItem('pc_bitrate', String(app.bitrateMbps));
       syncSegmentedUI();
-      await applySenderQuality(app.videoSender);
-      sendTelemetry();
+      if (app.running) {
+        await updateBitrateLive();
+        sendTelemetry();
+      }
     });
 
-    els.zoomSlider.addEventListener('input', (e) => {
-      setOpticalZoom(Number(e.target.value));
+    els.transportSeg.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      app.transportPref = btn.dataset.val;
+      localStorage.setItem('pc_transport', app.transportPref);
+      syncSegmentedUI();
+      if (app.running) await connectBestTransport();
     });
+
+    els.zoomSlider.addEventListener('input', (e) => setOpticalZoom(Number(e.target.value)));
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && app.running) {
-        requestWakeLock();
-      }
+      if (document.visibilityState === 'visible' && app.running) requestWakeLock();
     });
 
     syncSegmentedUI();

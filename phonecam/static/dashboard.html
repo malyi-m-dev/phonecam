@@ -459,6 +459,12 @@
               1. Отсканируй QR-код камерой телефона (ПК и телефон в одной Wi-Fi сети).<br />
               2. При первом открытии нажми <b>«Подробнее → Перейти на сайт»</b> (локальный HTTPS нужен Safari/Chrome для доступа к камере).
             </p>
+            <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+              <div style="font-size:12.5px; color:#cbd5e1;">
+                <b>⚡ Android по USB (кабель):</b> <span id="adbStatusText" style="color:var(--muted);">проверка...</span>
+              </div>
+              <button class="btn primary" id="adbConnectBtn" style="padding:6px 12px; font-size:12.5px;">Открыть по USB</button>
+            </div>
           </div>
         </div>
       </div>
@@ -496,12 +502,12 @@
         </div>
 
         <div style="margin-bottom:12px;">
-          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:5px;">Битрейт WebRTC</label>
+          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:5px;">Битрейт (качество)</label>
           <div class="seg" id="phoneBitrateSeg">
-            <button data-val="4">4 Мбит</button>
-            <button data-val="8">8 Мбит</button>
+            <button data-val="6">6 Мбит</button>
             <button data-val="12">12 Мбит</button>
-            <button data-val="20">20 Мбит</button>
+            <button data-val="18">18 Мбит</button>
+            <button data-val="25">25 Мбит</button>
           </div>
         </div>
 
@@ -671,7 +677,16 @@
       // Phone pill & badge
       if (p.connected) {
         $('phoneDot').className = 'dot ok';
-        $('phoneText').textContent = `${p.device_name || 'Телефон'} • ${p.src_width}×${p.src_height} @ ${p.in_fps}fps`;
+        const trMap = {
+          'webcodecs-usb': 'USB H.264',
+          'webcodecs-wifi': 'Wi-Fi H.264 Ultra',
+          'webrtc': 'WebRTC H.264',
+        };
+        const tr = trMap[p.transport] || p.transport || '';
+        const extra = [tr, p.codec].filter(Boolean).join(' ');
+        $('phoneText').textContent =
+          `${p.device_name || 'Телефон'} • ${p.src_width}×${p.src_height} @ ${p.in_fps}fps` +
+          (extra ? ` (${extra})` : '');
       } else {
         $('phoneDot').className = 'dot';
         $('phoneText').textContent = 'Ожидание телефона';
@@ -950,8 +965,58 @@
       optZoomTimer = setTimeout(() => sendPhoneCmd({ action: 'set_optical_zoom', value: v }), 60);
     });
 
+    async function pollAdb() {
+      try {
+        const resp = await fetch('/api/adb/devices', { cache: 'no-store' });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const el = $('adbStatusText');
+        const btn = $('adbConnectBtn');
+        if (!data.adb_available) {
+          el.textContent = 'ADB не найден';
+          btn.disabled = true;
+          return;
+        }
+        const ready = (data.devices || []).filter(d => d.state === 'device');
+        if (ready.length > 0) {
+          el.textContent = `найден ${ready[0].model}`;
+          el.style.color = '#10b981';
+          btn.disabled = false;
+        } else if ((data.devices || []).some(d => d.state === 'unauthorized')) {
+          el.textContent = 'подтверди отладку на телефоне';
+          el.style.color = '#f59e0b';
+          btn.disabled = false;
+        } else {
+          el.textContent = 'подключи кабель (с отладкой по USB)';
+          el.style.color = 'var(--muted)';
+          btn.disabled = false;
+        }
+      } catch (_) {}
+    }
+
+    $('adbConnectBtn').addEventListener('click', async () => {
+      const btn = $('adbConnectBtn');
+      btn.disabled = true;
+      try {
+        const resp = await fetch('/api/adb/connect', { method: 'POST' });
+        const data = await resp.json();
+        if (data.ok) {
+          showToast(`Открыл PhoneCam по USB на ${data.device}!`);
+        } else {
+          showToast(data.error || 'Не удалось подключить Android по USB');
+        }
+      } catch (_) {
+        showToast('Ошибка ADB');
+      } finally {
+        btn.disabled = false;
+        pollAdb();
+      }
+    });
+
     pollStatus();
+    pollAdb();
     setInterval(pollStatus, 1000);
+    setInterval(pollAdb, 4000);
   </script>
 </body>
 </html>

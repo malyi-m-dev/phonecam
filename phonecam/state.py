@@ -44,6 +44,8 @@ class Settings:
 class PhoneTelemetry:
     connected: bool = False
     device_name: str = ""
+    transport: str = ""  # "webrtc" | "webcodecs-usb" | "webcodecs-wifi"
+    codec: str = ""
     src_width: int = 0
     src_height: int = 0
     in_fps: float = 0.0
@@ -52,7 +54,7 @@ class PhoneTelemetry:
     facing: str = "environment"
     preset: str = "1080p"
     target_fps: int = 30
-    bitrate_mbps: int = 12
+    bitrate_mbps: int = 18
     dim_mode: bool = False
     torch_supported: bool = False
     torch_on: bool = False
@@ -174,13 +176,17 @@ class AppState:
             self._save_config_unlocked()
             return Settings(**asdict(self.settings))
 
-    def set_phone_connected(self, connected: bool, device_name: str = "") -> None:
+    def set_phone_connected(self, connected: bool, device_name: str = "", transport: str = "") -> None:
         with self._lock:
             self.phone.connected = connected
             if connected:
                 if device_name:
                     self.phone.device_name = device_name
+                if transport:
+                    self.phone.transport = transport
             else:
+                self.phone.transport = ""
+                self.phone.codec = ""
                 self.phone.src_width = 0
                 self.phone.src_height = 0
                 self.phone.in_fps = 0.0
@@ -192,6 +198,8 @@ class AppState:
         with self._lock:
             for key in (
                 "device_name",
+                "transport",
+                "codec",
                 "cameras",
                 "active_camera_id",
                 "facing",
