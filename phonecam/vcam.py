@@ -1,4 +1,4 @@
-"""Zero-jitter I420 Virtual Camera output worker (event-driven immediate push to UnityCapture/OBS)."""
+"""Zero-jitter I420 Virtual Camera output worker with decoupled background MJPEG preview encoder."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ class VirtualCameraWorker:
         self._stop_event = threading.Event()
         self._reopen_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
+        self._preview_thread: Optional[threading.Thread] = None
 
         self._frame_lock = threading.Lock()
         self._frame_cond = threading.Condition(self._frame_lock)
@@ -36,13 +37,17 @@ class VirtualCameraWorker:
 
         self._card_cache: dict[tuple[int, int, str], np.ndarray] = {}
 
-        # Lazy MJPEG preview cache (computed only while a dashboard client is connected)
+        # Decoupled preview pipeline (never blocks vcam-worker)
+        self._preview_src_lock = threading.Lock()
+        self._preview_src_cond = threading.Condition(self._preview_src_lock)
+        self._preview_src_frame: Optional[tuple[np.ndarray, int, int]] = None
+        self._preview_src_seq: int = 0
+
         self._preview_lock = threading.Lock()
         self._preview_cond = threading.Condition(self._preview_lock)
         self._preview_watchers: int = 0
         self._preview_jpeg: Optional[bytes] = None
         self._preview_seq: int = 0
-        self._last_preview_encode: float = 0.0
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -50,16 +55,22 @@ class VirtualCameraWorker:
         self._stop_event.clear()
         self._thread = threading.Thread(target=self._run_loop, name="vcam-worker", daemon=True)
         self._thread.start()
+        self._preview_thread = threading.Thread(target=self._preview_loop, name="preview-encoder", daemon=True)
+        self._preview_thread.start()
 
     def stop(self) -> None:
         self._stop_event.set()
         self._reopen_event.set()
         with self._frame_cond:
             self._frame_cond.notify_all()
+        with self._preview_src_cond:
+            self._preview_src_cond.notify_all()
         with self._preview_cond:
             self._preview_cond.notify_all()
         if self._thread:
             self._thread.join(timeout=3.0)
+        if self._preview_thread:
+            self._preview_thread.join(timeout=2.0)
 
     def request_reopen(self) -> None:
         self._reopen_event.set()
@@ -187,24 +198,47 @@ class VirtualCameraWorker:
 
         return self._get_card(width, height, "standby"), cur_seq
 
-    def _maybe_update_preview(self, frame_i420: np.ndarray, width: int, height: int) -> None:
-        now = time.monotonic()
-        with self._preview_lock:
-            if self._preview_watchers <= 0:
-                return
-            if (now - self._last_preview_encode) < 0.055:  # ~18 fps preview max
-                return
-            self._last_preview_encode = now
-
-        try:
-            jpeg = encode_preview_jpeg(frame_i420, width=width, height=height, is_i420=True, max_width=720, quality=76)
-        except Exception:
+    def _enqueue_preview_frame(self, frame_i420: np.ndarray, width: int, height: int) -> None:
+        """Non-blocking handoff to background preview encoder thread (zero stall on vcam)."""
+        if self._preview_watchers <= 0:
             return
+        with self._preview_src_cond:
+            self._preview_src_frame = (frame_i420, width, height)
+            self._preview_src_seq += 1
+            self._preview_src_cond.notify()
 
-        with self._preview_cond:
-            self._preview_jpeg = jpeg
-            self._preview_seq += 1
-            self._preview_cond.notify_all()
+    def _preview_loop(self) -> None:
+        last_src_seq = -1
+        last_encode = 0.0
+        while not self._stop_event.is_set():
+            with self._preview_src_cond:
+                if self._preview_src_seq == last_src_seq:
+                    self._preview_src_cond.wait(timeout=0.5)
+                if self._stop_event.is_set():
+                    break
+                if self._preview_src_seq == last_src_seq or self._preview_src_frame is None:
+                    continue
+                item = self._preview_src_frame
+                last_src_seq = self._preview_src_seq
+
+            if self._preview_watchers <= 0:
+                continue
+
+            now = time.monotonic()
+            if (now - last_encode) < 0.038:  # ~25 fps crisp dashboard preview
+                continue
+            last_encode = now
+
+            frame_i420, width, height = item
+            try:
+                jpeg = encode_preview_jpeg(frame_i420, width=width, height=height, is_i420=True, max_width=960, quality=82)
+            except Exception:
+                continue
+
+            with self._preview_cond:
+                self._preview_jpeg = jpeg
+                self._preview_seq += 1
+                self._preview_cond.notify_all()
 
     def _run_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -232,7 +266,7 @@ class VirtualCameraWorker:
                             self._state.set_vcam_status("error", error=str(exc))
                             break
 
-                    self._maybe_update_preview(frame, width, height)
+                    self._enqueue_preview_frame(frame, width, height)
 
                     fps_counter += 1
                     elapsed_win = time.monotonic() - fps_window_start

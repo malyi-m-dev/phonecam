@@ -35,6 +35,10 @@ if (-not (Test-Path $dll64) -or -not (Test-Path $dll32)) {
     exit 1
 }
 
+# Grant read/execute to Users and AppContainer/Restricted sandboxes so Chrome/Edge video_capture can load the DLL
+Write-Host "Granting sandbox read permissions on driver folder..." -ForegroundColor Cyan
+& icacls.exe "$projectDir" /grant "*S-1-15-2-1:(OI)(CI)(RX)" /grant "*S-1-15-2-2:(OI)(CI)(RX)" /grant "BUILTIN\Users:(OI)(CI)(RX)" | Out-Null
+
 Write-Host "Registering virtual camera driver as '$CameraName'..." -ForegroundColor Cyan
 
 $p64 = Start-Process -FilePath "$env:SystemRoot\System32\regsvr32.exe" -ArgumentList "/s", "`"$dll64`"", "`"/i:UnityCaptureName=$CameraName`"" -Wait -PassThru

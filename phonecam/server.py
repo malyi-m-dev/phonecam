@@ -274,7 +274,7 @@ class PhoneCamServer:
                 if msg.type == WSMsgType.BINARY:
                     if not msg.data:
                         continue
-                    settings_snap = self._state.get_settings_snapshot()
+                    settings_snap = self._state.get_effective_settings_snapshot()
                     try:
                         w, h = await loop.run_in_executor(self._executor, _decode_and_push, msg.data, settings_snap)
                     except av.error.InvalidDataError:
@@ -426,7 +426,7 @@ class PhoneCamServer:
                 if pending_future is not None and not pending_future.done():
                     continue
 
-                settings_snap = self._state.get_settings_snapshot()
+                settings_snap = self._state.get_effective_settings_snapshot()
                 pending_future = loop.run_in_executor(
                     self._executor,
                     _process_and_submit,

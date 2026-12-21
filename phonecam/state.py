@@ -20,7 +20,8 @@ class Settings:
     # Framing & geometry
     mirror_h: bool = False
     mirror_v: bool = False
-    rotation: int = 0  # 0, 90, 180, 270
+    rotation: int = 0  # manual offset: 0, 90, 180, 270
+    auto_rotate: bool = True  # follow phone accelerometer / orientation automatically
     fit_mode: str = "cover"  # "cover" or "contain"
     zoom: float = 1.0  # 1.0 .. 3.0
     pan_x: float = 0.0  # -1.0 .. 1.0
@@ -62,6 +63,7 @@ class PhoneTelemetry:
     optical_zoom: float = 1.0
     optical_zoom_min: float = 1.0
     optical_zoom_max: float = 1.0
+    auto_rotation: int = 0  # 0, 90, 180, 270 computed from phone orientation/gravity
     battery: int | None = None
     last_frame_ts: float = 0.0
 
@@ -130,6 +132,8 @@ class AppState:
                 rot = int(patch["rotation"]) % 360
                 if rot in (0, 90, 180, 270):
                     self.settings.rotation = rot
+            if "auto_rotate" in patch:
+                self.settings.auto_rotate = bool(patch["auto_rotate"])
             if "fit_mode" in patch and patch["fit_mode"] in ("cover", "contain"):
                 self.settings.fit_mode = str(patch["fit_mode"])
 
@@ -193,6 +197,7 @@ class AppState:
                 self.phone.cameras = []
                 self.phone.torch_on = False
                 self.phone.dim_mode = False
+                self.phone.auto_rotation = 0
 
     def update_phone_telemetry(self, payload: dict[str, Any]) -> None:
         with self._lock:
@@ -213,10 +218,24 @@ class AppState:
                 "optical_zoom",
                 "optical_zoom_min",
                 "optical_zoom_max",
+                "auto_rotation",
                 "battery",
             ):
                 if key in payload:
-                    setattr(self.phone, key, payload[key])
+                    val = payload[key]
+                    if key == "auto_rotation":
+                        val = int(val) % 360
+                        if val not in (0, 90, 180, 270):
+                            val = 0
+                    setattr(self.phone, key, val)
+
+    def get_effective_settings_snapshot(self) -> Settings:
+        """Return Settings snapshot with phone's auto_rotation folded into rotation."""
+        with self._lock:
+            snap = Settings(**asdict(self.settings))
+            if snap.auto_rotate and self.phone.connected:
+                snap.rotation = (snap.rotation + self.phone.auto_rotation) % 360
+            return snap
 
     def record_incoming_frame(self, width: int, height: int, fps: float) -> None:
         with self._lock:

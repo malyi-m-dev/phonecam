@@ -563,6 +563,7 @@
       opticalZoom: 1,
       opticalZoomMin: 1,
       opticalZoomMax: 1,
+      autoRotation: 0,
       dimMode: false,
       battery: null,
     };
@@ -713,6 +714,12 @@
         videoConstraint.facingMode = { ideal: app.facing };
       }
 
+      // Match current screen orientation when unlocked so Safari/Chrome give native 1920x1080 landscape
+      const isViewportLandscape = window.innerWidth > window.innerHeight;
+      if (!isViewportLandscape && IS_IOS) {
+        // iOS Safari still returns natural sensor orientation; keeping ideal 1920x1080 lets iOS switch cleanly
+      }
+
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: false });
@@ -759,6 +766,7 @@
         optical_zoom: Number(app.opticalZoom),
         optical_zoom_min: Number(app.opticalZoomMin),
         optical_zoom_max: Number(app.opticalZoomMax),
+        auto_rotation: app.autoRotation,
         battery: app.battery,
       };
       const msg = JSON.stringify({ type: 'telemetry', payload });
@@ -1195,6 +1203,15 @@
       try {
         app.running = true;
         setStatus('connecting', 'Запуск камеры...');
+        // Request iOS motion permission inside user gesture so auto-rotate works even with Orientation Lock ON!
+        if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+          try {
+            const perm = await DeviceMotionEvent.requestPermission();
+            if (perm === 'granted') startGravityWatcher();
+          } catch (_) {}
+        } else {
+          startGravityWatcher();
+        }
         await acquireStream(app.activeCameraId);
         els.startOverlay.classList.add('hidden');
         await requestWakeLock();
@@ -1356,6 +1373,92 @@
     });
 
     els.zoomSlider.addEventListener('input', (e) => setOpticalZoom(Number(e.target.value)));
+
+    // ---------- Auto-Rotation (works BOTH when screen rotates AND with Portrait Orientation Lock ON!) ----------
+
+    let gravityWatcherStarted = false;
+    let candidateRot = 0;
+    let candidateSince = 0;
+
+    function updateAutoRotation(newRot) {
+      if (newRot === app.autoRotation) return;
+      app.autoRotation = newRot;
+      sendTelemetry();
+    }
+
+    function startGravityWatcher() {
+      if (gravityWatcherStarted) return;
+      gravityWatcherStarted = true;
+
+      window.addEventListener('devicemotion', (ev) => {
+        if (!app.running) return;
+        const acc = ev.accelerationIncludingGravity;
+        if (!acc || acc.x === null || acc.y === null) return;
+
+        // Normalize iOS inverted gravity axis to W3C standard (upright => gy ≈ +9.8)
+        const sign = IS_IOS ? -1 : 1;
+        const gx = acc.x * sign;
+        const gy = acc.y * sign;
+
+        const vw = els.video.videoWidth || 0;
+        const vh = els.video.videoHeight || 0;
+        const trackIsLandscape = vw > vh && vw > 0;
+
+        let target = app.autoRotation;
+        if (trackIsLandscape) {
+          // OS/browser already rotated stream to landscape; no extra 90/270 needed
+          target = 0;
+        } else {
+          // Stream is portrait (e.g. Orientation Lock ON) — compute exact rotation for PC
+          if (Math.abs(gx) > 6.2 && Math.abs(gy) < 4.5) {
+            target = gx > 0 ? 270 : 90;
+          } else if (gy > 6.2 && Math.abs(gx) < 4.5) {
+            target = 0;
+          } else if (gy < -6.2 && Math.abs(gx) < 4.5) {
+            target = 180;
+          }
+        }
+
+        const now = performance.now();
+        if (target !== candidateRot) {
+          candidateRot = target;
+          candidateSince = now;
+        } else if (target !== app.autoRotation && (now - candidateSince) > 450) {
+          updateAutoRotation(target);
+        }
+      });
+    }
+
+    let orientTimer = null;
+    function handleOrientationChange() {
+      if (!app.running) return;
+      clearTimeout(orientTimer);
+      orientTimer = setTimeout(async () => {
+        if (!app.running) return;
+        const vw = els.video.videoWidth || 0;
+        const vh = els.video.videoHeight || 0;
+        const pageLandscape = window.innerWidth > window.innerHeight;
+        const trackLandscape = vw > vh;
+
+        // If browser rotated the page to landscape, but camera track stayed portrait -> re-acquire track!
+        if (pageLandscape !== trackLandscape && vw > 0) {
+          app.autoRotation = 0;
+          await switchCamera(app.activeCameraId);
+        } else if (trackLandscape && app.autoRotation !== 0) {
+          updateAutoRotation(0);
+        }
+      }, 350);
+    }
+
+    if (screen.orientation && screen.orientation.addEventListener) {
+      screen.orientation.addEventListener('change', handleOrientationChange);
+    }
+    window.addEventListener('orientationchange', handleOrientationChange);
+    els.video.addEventListener('resize', () => {
+      if (els.video.videoWidth > els.video.videoHeight && app.autoRotation !== 0) {
+        updateAutoRotation(0);
+      }
+    });
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && app.running) requestWakeLock();

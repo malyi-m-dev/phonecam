@@ -3,21 +3,21 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PhoneCam — Панель управления</title>
+  <title>PhoneCam</title>
   <style>
     :root {
-      --bg: #0b0f17;
+      --bg: #0a0e16;
       --panel: #121826;
-      --panel-2: #172033;
-      --border: rgba(148, 163, 184, 0.16);
+      --panel-2: #182235;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-hover: rgba(148, 163, 184, 0.3);
       --text: #f1f5f9;
       --muted: #94a3b8;
       --accent: #38bdf8;
-      --accent-2: #2563eb;
       --green: #10b981;
       --amber: #f59e0b;
       --red: #ef4444;
-      --radius: 14px;
+      --radius: 16px;
     }
 
     * { box-sizing: border-box; }
@@ -27,7 +27,7 @@
       color: var(--text);
       font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
       font-size: 14px;
-      line-height: 1.4;
+      line-height: 1.45;
     }
 
     /* Header */
@@ -35,39 +35,39 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      padding: 14px 24px;
-      background: rgba(18, 24, 38, 0.9);
+      gap: 14px;
+      padding: 12px 24px;
+      background: rgba(18, 24, 38, 0.88);
       border-bottom: 1px solid var(--border);
       position: sticky;
       top: 0;
       z-index: 20;
-      backdrop-filter: blur(12px);
+      backdrop-filter: blur(14px);
     }
 
     .brand {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 11px;
       font-weight: 700;
-      font-size: 17px;
+      font-size: 16px;
       letter-spacing: -0.02em;
     }
     .brand-icon {
-      width: 34px;
-      height: 34px;
+      width: 32px;
+      height: 32px;
       border-radius: 10px;
       background: linear-gradient(135deg, #0ea5e9, #2563eb);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 17px;
+      font-size: 16px;
     }
 
-    .header-pills {
+    .status-bar {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
     }
 
@@ -75,32 +75,30 @@
       display: inline-flex;
       align-items: center;
       gap: 7px;
-      padding: 6px 12px;
+      padding: 5px 12px;
       border-radius: 999px;
       background: var(--panel-2);
       border: 1px solid var(--border);
       font-size: 12.5px;
       font-weight: 600;
-      color: var(--text);
     }
     .dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
       background: var(--muted);
+      flex-shrink: 0;
     }
     .dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); }
     .dot.warn { background: var(--amber); }
     .dot.err { background: var(--red); }
 
-    .header-actions {
-      display: flex;
-      gap: 8px;
-    }
+    .header-actions { display: flex; gap: 8px; }
 
     /* Driver Warning Banner */
     .banner {
-      margin: 16px 24px 0;
+      max-width: 1240px;
+      margin: 16px auto 0;
       padding: 14px 18px;
       border-radius: var(--radius);
       background: rgba(245, 158, 11, 0.12);
@@ -113,21 +111,27 @@
     }
     .banner.visible { display: flex; }
     .banner strong { color: #fde68a; }
-    .banner p { margin: 3px 0 0; color: #fcd34d; font-size: 13px; opacity: 0.9; }
+    .banner p { margin: 2px 0 0; color: #fcd34d; font-size: 13px; opacity: 0.9; }
 
-    /* Main Grid */
+    /* Main Layout */
     main {
-      max-width: 1380px;
+      max-width: 1240px;
       margin: 0 auto;
-      padding: 20px 24px 32px;
+      padding: 20px 24px 36px;
       display: grid;
-      grid-template-columns: minmax(0, 1.35fr) minmax(340px, 0.85fr);
+      grid-template-columns: minmax(0, 1.4fr) minmax(330px, 0.85fr);
       gap: 20px;
       align-items: start;
     }
 
-    @media (max-width: 980px) {
+    @media (max-width: 940px) {
       main { grid-template-columns: 1fr; }
+    }
+
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
     }
 
     .card {
@@ -137,24 +141,12 @@
       padding: 16px;
     }
 
-    .card-title {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin: 0 0 12px;
-      font-size: 13px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--muted);
-    }
-
-    /* Preview Stage */
+    /* Preview */
     .preview-wrap {
       position: relative;
       width: 100%;
       aspect-ratio: 16 / 9;
-      background: #06090f;
+      background: #05080e;
       border-radius: 12px;
       overflow: hidden;
       border: 1px solid var(--border);
@@ -171,9 +163,9 @@
       position: absolute;
       top: 12px;
       left: 12px;
-      padding: 5px 10px;
+      padding: 5px 11px;
       border-radius: 999px;
-      background: rgba(9, 13, 20, 0.78);
+      background: rgba(10, 14, 22, 0.78);
       border: 1px solid var(--border);
       font-size: 12px;
       font-weight: 700;
@@ -183,31 +175,28 @@
       backdrop-filter: blur(8px);
     }
 
-    .preview-stats {
+    .preview-meta {
       position: absolute;
       right: 12px;
       bottom: 12px;
-      padding: 5px 10px;
+      padding: 4px 10px;
       border-radius: 8px;
-      background: rgba(9, 13, 20, 0.78);
+      background: rgba(10, 14, 22, 0.76);
       border: 1px solid var(--border);
       font-size: 12px;
       color: #cbd5e1;
       font-variant-numeric: tabular-nums;
     }
 
-    .toolbar {
+    .quick-bar {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
       margin-top: 12px;
     }
 
-    /* Buttons */
-    button, select {
-      font-family: inherit;
-      font-size: 13px;
-    }
+    /* Buttons & Inputs */
+    button, select { font-family: inherit; font-size: 13px; }
 
     .btn {
       padding: 8px 13px;
@@ -219,10 +208,11 @@
       cursor: pointer;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
       transition: background 0.15s, border-color 0.15s;
     }
-    .btn:hover { background: #1e293b; border-color: rgba(148, 163, 184, 0.35); }
+    .btn:hover:not(:disabled) { background: #202d44; border-color: var(--border-hover); }
     .btn.active {
       background: rgba(56, 189, 248, 0.18);
       border-color: var(--accent);
@@ -233,74 +223,13 @@
       border-color: transparent;
       color: #fff;
     }
-    .btn.primary:hover { filter: brightness(1.08); }
+    .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
     .btn.amber {
       background: rgba(245, 158, 11, 0.18);
       border-color: rgba(245, 158, 11, 0.5);
       color: #fde68a;
     }
-    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-
-    /* QR Connect Card */
-    .qr-grid {
-      display: grid;
-      grid-template-columns: 168px 1fr;
-      gap: 18px;
-      align-items: center;
-    }
-    @media (max-width: 600px) {
-      .qr-grid { grid-template-columns: 1fr; }
-    }
-
-    .qr-box {
-      width: 168px;
-      height: 168px;
-      background: #fff;
-      border-radius: 12px;
-      padding: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .qr-box img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
-
-    .url-row {
-      display: flex;
-      gap: 8px;
-      margin: 10px 0;
-    }
-    .url-input {
-      flex: 1;
-      padding: 8px 11px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: #0a0f18;
-      color: var(--accent);
-      font-family: ui-monospace, Consolas, monospace;
-      font-size: 13px;
-    }
-
-    .hint {
-      color: var(--muted);
-      font-size: 12.5px;
-      margin: 6px 0 0;
-      line-height: 1.45;
-    }
-
-    /* Right column controls */
-    .stack {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .control-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 10px;
-    }
+    .btn:disabled { opacity: 0.42; cursor: not-allowed; }
 
     select {
       width: 100%;
@@ -309,8 +238,22 @@
       border: 1px solid var(--border);
       background: #0d1422;
       color: var(--text);
+      cursor: pointer;
     }
 
+    .section-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 8px;
+    }
+
+    /* Segmented Preset Buttons */
     .seg {
       display: grid;
       grid-auto-flow: column;
@@ -319,21 +262,135 @@
       width: 100%;
     }
     .seg button {
-      padding: 7px 6px;
-      border-radius: 9px;
+      padding: 9px 6px;
+      border-radius: 10px;
       border: 1px solid var(--border);
       background: #0d1422;
       color: var(--muted);
       font-weight: 600;
+      font-size: 12.5px;
       cursor: pointer;
+      transition: all 0.15s;
     }
+    .seg button:hover { border-color: var(--border-hover); color: var(--text); }
     .seg button.active {
       background: rgba(56, 189, 248, 0.2);
       border-color: var(--accent);
       color: #fff;
     }
 
-    .slider-group { margin-bottom: 11px; }
+    .quality-caption {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* Toggle Switch Row */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 0 2px;
+    }
+    .toggle-row .sub {
+      font-size: 12px;
+      color: var(--muted);
+      display: block;
+    }
+
+    .switch {
+      position: relative;
+      width: 42px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .switch-track {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: #25324a;
+      cursor: pointer;
+      transition: background 0.18s;
+    }
+    .switch-track::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.18s;
+    }
+    .switch input:checked + .switch-track { background: var(--accent); }
+    .switch input:checked + .switch-track::after { transform: translateX(18px); }
+
+    /* Connect Card */
+    .connect-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      user-select: none;
+    }
+    .connect-header h3 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .chevron { color: var(--muted); transition: transform 0.2s; font-size: 12px; }
+    .connect-card.collapsed .connect-body { display: none; }
+    .connect-card.collapsed .chevron { transform: rotate(-90deg); }
+
+    .connect-body {
+      margin-top: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      text-align: center;
+    }
+
+    .qr-box {
+      width: 184px;
+      height: 184px;
+      background: #fff;
+      border-radius: 14px;
+      padding: 10px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    .qr-box img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+
+    .connect-hint {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--muted);
+      max-width: 300px;
+    }
+
+    .usb-box {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: #0d1422;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      text-align: left;
+    }
+    .usb-box .usb-title { font-weight: 600; font-size: 13px; }
+    .usb-box .usb-sub { font-size: 12px; color: var(--muted); }
+
+    /* Sliders */
+    .slider-group { margin-bottom: 12px; }
     .slider-group:last-child { margin-bottom: 0; }
     .slider-head {
       display: flex;
@@ -348,16 +405,61 @@
       font-weight: 600;
       cursor: pointer;
     }
-    input[type="range"] {
-      width: 100%;
-      accent-color: var(--accent);
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
+    /* Advanced Accordion */
+    details.advanced {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    details.advanced summary {
+      padding: 14px 16px;
+      font-weight: 600;
+      font-size: 13.5px;
+      color: #cbd5e1;
       cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+    details.advanced summary::-webkit-details-marker { display: none; }
+    details.advanced summary::after {
+      content: "▾";
+      color: var(--muted);
+      transition: transform 0.2s;
+    }
+    details.advanced:not([open]) summary::after { transform: rotate(-90deg); }
+    .advanced-body {
+      padding: 4px 16px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .adv-section {
+      padding-top: 12px;
+      border-top: 1px solid rgba(148, 163, 184, 0.08);
+    }
+    .adv-section:first-child { border-top: none; }
+
+    .url-row { display: flex; gap: 6px; margin-top: 8px; }
+    .url-input {
+      flex: 1;
+      min-width: 0;
+      padding: 7px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: #0a0f18;
+      color: var(--accent);
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px;
     }
 
-    .disabled-card {
-      opacity: 0.55;
-      pointer-events: none;
-    }
+    .muted-block { opacity: 0.48; pointer-events: none; }
 
     .toast {
       position: fixed;
@@ -386,14 +488,14 @@
       <div>PhoneCam</div>
     </div>
 
-    <div class="header-pills">
+    <div class="status-bar">
       <div class="pill" id="vcamPill">
         <span class="dot" id="vcamDot"></span>
-        <span id="vcamText">Проверка драйвера...</span>
+        <span id="vcamText">Проверка камеры...</span>
       </div>
       <div class="pill" id="phonePill">
         <span class="dot" id="phoneDot"></span>
-        <span id="phoneText">Телефон не подключён</span>
+        <span id="phoneText">Ожидание телефона</span>
       </div>
     </div>
 
@@ -403,225 +505,249 @@
     </div>
   </header>
 
-  <div id="driverBanner" class="banner">
-    <div>
-      <strong>Драйвер виртуальной камеры не установлен</strong>
-      <p>Установи драйвер UnityCapture (1 раз, без OBS), чтобы Zoom, Meet, Telegram и Discord видели камеру «PhoneCam».</p>
-    </div>
-    <div style="display:flex; gap:8px;">
-      <button class="btn primary" id="installDriverBtn">Установить драйвер (UAC)</button>
-      <button class="btn" id="reconnectVcamBtn">Проверить снова</button>
+  <div style="padding: 0 24px;">
+    <div id="driverBanner" class="banner">
+      <div>
+        <strong>Виртуальная камера ещё не установлена</strong>
+        <p>Нажми кнопку один раз — установится драйвер «PhoneCam» (без OBS), и камера появится в Zoom, Meet, МТС Линк и Telegram.</p>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn primary" id="installDriverBtn">Установить драйвер (UAC)</button>
+        <button class="btn" id="reconnectVcamBtn">Проверить снова</button>
+      </div>
     </div>
   </div>
 
   <main>
-    <!-- LEFT COLUMN: Preview + QR -->
+    <!-- LEFT: Preview + Quick Actions -->
     <div class="stack">
       <div class="card">
         <div class="preview-wrap">
-          <img id="previewImg" src="/preview.mjpg" alt="Превью виртуальной камеры" />
+          <img id="previewImg" src="/preview.mjpg" alt="Превью камеры" />
           <div class="preview-badge">
             <span class="dot" id="badgeDot"></span>
             <span id="badgeText">ОЖИДАНИЕ</span>
           </div>
-          <div class="preview-stats" id="previewStats">—</div>
+          <div class="preview-meta" id="previewStats">—</div>
         </div>
 
-        <div class="toolbar">
+        <div class="quick-bar">
+          <button class="btn" id="phoneFlipBtn" disabled>🔄 Сменить камеру</button>
           <button class="btn" id="mirrorHBtn">⇄ Зеркало</button>
-          <button class="btn" id="mirrorVBtn">⇅ Перевернуть</button>
-          <button class="btn" id="rotateBtn">↻ Поворот 0°</button>
-          <button class="btn" id="fitBtn">⛶ Заполнение</button>
-          <button class="btn" id="resetBtn" style="margin-left:auto;">Сбросить всё</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">
-          <span>Подключение телефона (iPhone / Android)</span>
-          <span style="font-weight:500; text-transform:none; letter-spacing:0;">Локальный Wi-Fi • WebRTC</span>
-        </div>
-
-        <div class="qr-grid">
-          <div class="qr-box">
-            <img id="qrImg" src="/api/qr.png" alt="QR Code" />
-          </div>
-          <div>
-            <div style="margin-bottom:8px;">
-              <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:4px;">Сетевой интерфейс ПК</label>
-              <select id="ipSelect"></select>
-            </div>
-            <div class="url-row">
-              <input id="phoneUrlInput" class="url-input" readonly />
-              <button class="btn" id="copyUrlBtn">Копировать</button>
-            </div>
-            <p class="hint">
-              1. Отсканируй QR-код камерой телефона (ПК и телефон в одной Wi-Fi сети).<br />
-              2. При первом открытии нажми <b>«Подробнее → Перейти на сайт»</b> (локальный HTTPS нужен Safari/Chrome для доступа к камере).
-            </p>
-            <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-              <div style="font-size:12.5px; color:#cbd5e1;">
-                <b>⚡ Android по USB (кабель):</b> <span id="adbStatusText" style="color:var(--muted);">проверка...</span>
-              </div>
-              <button class="btn primary" id="adbConnectBtn" style="padding:6px 12px; font-size:12.5px;">Открыть по USB</button>
-            </div>
-          </div>
+          <button class="btn" id="rotateBtn">↻ Повернуть</button>
+          <button class="btn" id="phoneDimBtn" disabled>☾ Погасить экран</button>
+          <button class="btn" id="phoneTorchBtn" style="display:none;">⚡ Вспышка</button>
         </div>
       </div>
     </div>
 
-    <!-- RIGHT COLUMN: Controls -->
+    <!-- RIGHT: Clean Essential Controls -->
     <div class="stack">
-      <!-- Remote Phone Controls -->
-      <div class="card" id="phoneCard">
-        <div class="card-title">
-          <span>Управление телефоном</span>
-          <span id="phoneBattery" style="color:var(--accent); font-weight:600;"></span>
+      <!-- Connect Card (auto-collapses once phone is live) -->
+      <div class="card connect-card" id="connectCard">
+        <div class="connect-header" id="connectToggle">
+          <h3>📱 <span id="connectTitle">Подключить телефон</span></h3>
+          <span class="chevron">▾</span>
         </div>
 
-        <div style="margin-bottom:12px;">
-          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:5px;">Объектив телефона</label>
-          <div style="display:flex; gap:8px;">
-            <select id="phoneCamSelect"></select>
-            <button class="btn" id="phoneFlipBtn" title="Переключить фронтальная/основная">🔄</button>
+        <div class="connect-body">
+          <div class="qr-box">
+            <img id="qrImg" src="/api/qr.png" alt="QR Code" />
           </div>
-        </div>
+          <p class="connect-hint">
+            Отсканируй QR-код с iPhone или Android в той же Wi-Fi сети.<br />
+            При первом открытии нажми <b>«Подробнее → Перейти на сайт»</b>.
+          </p>
 
-        <div style="margin-bottom:12px;">
-          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:5px;">Захват с телефона</label>
-          <div class="seg" id="phoneResSeg" style="margin-bottom:6px;">
-            <button data-val="720p">720p</button>
-            <button data-val="1080p">1080p</button>
-            <button data-val="1440p">1440p</button>
-            <button data-val="4k">4K</button>
+          <div class="usb-box" id="usbBox">
+            <div>
+              <div class="usb-title">⚡ Android по USB</div>
+              <div class="usb-sub" id="adbStatusText">проверка...</div>
+            </div>
+            <button class="btn primary" id="adbConnectBtn" style="padding:7px 12px;">Открыть</button>
           </div>
-          <div class="seg" id="phoneFpsSeg">
-            <button data-val="30">30 fps</button>
-            <button data-val="60">60 fps</button>
-          </div>
-        </div>
-
-        <div style="margin-bottom:12px;">
-          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:5px;">Битрейт (качество)</label>
-          <div class="seg" id="phoneBitrateSeg">
-            <button data-val="6">6 Мбит</button>
-            <button data-val="12">12 Мбит</button>
-            <button data-val="18">18 Мбит</button>
-            <button data-val="25">25 Мбит</button>
-          </div>
-        </div>
-
-        <div id="optZoomWrap" class="slider-group" style="display:none;">
-          <div class="slider-head">
-            <span>Оптический зум телефона</span>
-            <span id="optZoomVal">1.0×</span>
-          </div>
-          <input id="optZoomSlider" type="range" min="1" max="5" step="0.1" value="1" />
-        </div>
-
-        <div style="display:flex; gap:8px; margin-top:8px;">
-          <button class="btn" id="phoneDimBtn" style="flex:1; justify-content:center;">☾ Затемнить OLED</button>
-          <button class="btn" id="phoneTorchBtn" style="flex:1; justify-content:center; display:none;">⚡ Вспышка</button>
         </div>
       </div>
 
-      <!-- Virtual Camera Output & Framing -->
-      <div class="card">
-        <div class="card-title">
-          <span>Выход и кадрирование</span>
-        </div>
-
-        <div style="margin-bottom:12px;">
-          <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:5px;">Формат виртуальной камеры (для Zoom / Meet)</label>
-          <div style="display:grid; grid-template-columns: 1fr 96px; gap:8px;">
-            <select id="outResSelect">
-              <option value="1280x720">1280 × 720 (720p)</option>
-              <option value="1920x1080">1920 × 1080 (1080p Full HD)</option>
-              <option value="2560x1440">2560 × 1440 (1440p QHD)</option>
-              <option value="3840x2160">3840 × 2160 (4K UHD)</option>
-            </select>
-            <select id="outFpsSelect">
-              <option value="30">30 fps</option>
-              <option value="60">60 fps</option>
-            </select>
+      <!-- Essential Camera Controls -->
+      <div class="card" id="mainControlsCard">
+        <div id="lensBlock" style="margin-bottom:14px;">
+          <div class="section-label">
+            <span>Объектив</span>
+            <span id="phoneBattery" style="color:var(--accent); font-weight:600; text-transform:none;"></span>
           </div>
+          <select id="phoneCamSelect"></select>
         </div>
 
-        <div class="slider-group">
+        <div style="margin-bottom:14px;">
+          <div class="section-label"><span>Качество</span></div>
+          <div class="seg" id="qualityPresetSeg">
+            <button data-preset="720p">720p</button>
+            <button data-preset="1080p">1080p</button>
+            <button data-preset="1080p60">1080p 60</button>
+            <button data-preset="4k">4K</button>
+          </div>
+          <div class="quality-caption" id="qualityCaption">1920×1080 • 30 fps • 18 Мбит</div>
+        </div>
+
+        <div class="slider-group" style="margin-bottom:10px;">
           <div class="slider-head">
-            <span>Цифровой зум (кроп)</span>
-            <span id="zoomVal" data-reset="zoom" data-default="1">1.00×</span>
+            <span id="smartZoomLabel">Приближение</span>
+            <span id="smartZoomVal">1.0×</span>
           </div>
-          <input id="zoomSlider" type="range" min="1" max="3" step="0.05" value="1" />
+          <input id="smartZoomSlider" type="range" min="1" max="3" step="0.05" value="1" />
         </div>
 
-        <div class="slider-group">
-          <div class="slider-head">
-            <span>Смещение по горизонтали</span>
-            <span id="panXVal" data-reset="pan_x" data-default="0">0%</span>
+        <div class="toggle-row">
+          <div>
+            <div style="font-weight:600; font-size:13.5px;">Автоповорот телефона</div>
+            <span class="sub" id="autoRotateHint">Сам переворачивает картинку при повороте</span>
           </div>
-          <input id="panXSlider" type="range" min="-1" max="1" step="0.02" value="0" />
-        </div>
-
-        <div class="slider-group">
-          <div class="slider-head">
-            <span>Смещение по вертикали</span>
-            <span id="panYVal" data-reset="pan_y" data-default="0">0%</span>
-          </div>
-          <input id="panYSlider" type="range" min="-1" max="1" step="0.02" value="0" />
+          <label class="switch">
+            <input id="autoRotateToggle" type="checkbox" checked />
+            <span class="switch-track"></span>
+          </label>
         </div>
       </div>
 
-      <!-- Color Controls -->
-      <div class="card">
-        <div class="card-title">
-          <span>Цвет и свет</span>
-          <span style="font-size:11px; text-transform:none; letter-spacing:0;">Двойной клик по значению — сброс</span>
-        </div>
+      <!-- Collapsible Advanced Settings -->
+      <details class="advanced">
+        <summary>⚙ Тонкие настройки (цвет, кадр, сеть)</summary>
+        <div class="advanced-body">
+          <!-- Color -->
+          <div class="adv-section">
+            <div class="section-label">
+              <span>Цвет и свет</span>
+              <button class="btn" id="resetBtn" style="padding:3px 9px; font-size:11.5px;">Сбросить</button>
+            </div>
 
-        <div class="slider-group">
-          <div class="slider-head">
-            <span>Яркость</span>
-            <span id="brightnessVal" data-reset="brightness" data-default="0">0</span>
-          </div>
-          <input id="brightnessSlider" type="range" min="-50" max="50" step="1" value="0" />
-        </div>
+            <div class="slider-group">
+              <div class="slider-head">
+                <span>Яркость</span>
+                <span id="brightnessVal" data-reset="brightness" data-default="0">0</span>
+              </div>
+              <input id="brightnessSlider" type="range" min="-50" max="50" step="1" value="0" />
+            </div>
 
-        <div class="slider-group">
-          <div class="slider-head">
-            <span>Контраст</span>
-            <span id="contrastVal" data-reset="contrast" data-default="1">1.00</span>
-          </div>
-          <input id="contrastSlider" type="range" min="0.5" max="1.8" step="0.02" value="1" />
-        </div>
+            <div class="slider-group">
+              <div class="slider-head">
+                <span>Контраст</span>
+                <span id="contrastVal" data-reset="contrast" data-default="1">1.00</span>
+              </div>
+              <input id="contrastSlider" type="range" min="0.5" max="1.8" step="0.02" value="1" />
+            </div>
 
-        <div class="slider-group">
-          <div class="slider-head">
-            <span>Насыщенность</span>
-            <span id="saturationVal" data-reset="saturation" data-default="1">1.00</span>
-          </div>
-          <input id="saturationSlider" type="range" min="0" max="2" step="0.02" value="1" />
-        </div>
+            <div class="slider-group">
+              <div class="slider-head">
+                <span>Насыщенность</span>
+                <span id="saturationVal" data-reset="saturation" data-default="1">1.00</span>
+              </div>
+              <input id="saturationSlider" type="range" min="0" max="2" step="0.02" value="1" />
+            </div>
 
-        <div class="slider-group">
-          <div class="slider-head">
-            <span>Теплота (баланс белого)</span>
-            <span id="warmthVal" data-reset="warmth" data-default="0">0</span>
+            <div class="slider-group">
+              <div class="slider-head">
+                <span>Теплота</span>
+                <span id="warmthVal" data-reset="warmth" data-default="0">0</span>
+              </div>
+              <input id="warmthSlider" type="range" min="-30" max="30" step="1" value="0" />
+            </div>
           </div>
-          <input id="warmthSlider" type="range" min="-30" max="30" step="1" value="0" />
+
+          <!-- Framing -->
+          <div class="adv-section">
+            <div class="section-label"><span>Кадрирование</span></div>
+            <div style="display:flex; gap:8px; margin-bottom:12px;">
+              <button class="btn" id="fitBtn" style="flex:1;">⛶ Заполнение</button>
+              <button class="btn" id="mirrorVBtn" style="flex:1;">⇅ Перевернуть</button>
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-head">
+                <span>Цифровой кроп (ПК)</span>
+                <span id="zoomVal" data-reset="zoom" data-default="1">1.00×</span>
+              </div>
+              <input id="zoomSlider" type="range" min="1" max="3" step="0.05" value="1" />
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-head">
+                <span>Смещение X</span>
+                <span id="panXVal" data-reset="pan_x" data-default="0">0%</span>
+              </div>
+              <input id="panXSlider" type="range" min="-1" max="1" step="0.02" value="0" />
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-head">
+                <span>Смещение Y</span>
+                <span id="panYVal" data-reset="pan_y" data-default="0">0%</span>
+              </div>
+              <input id="panYSlider" type="range" min="-1" max="1" step="0.02" value="0" />
+            </div>
+          </div>
+
+          <!-- Manual Stream & Network -->
+          <div class="adv-section">
+            <div class="section-label"><span>Поток и сеть</span></div>
+
+            <div style="margin-bottom:10px;">
+              <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:5px;">Битрейт телефона</label>
+              <div class="seg" id="phoneBitrateSeg">
+                <button data-val="6">6 Мбит</button>
+                <button data-val="12">12 Мбит</button>
+                <button data-val="18">18 Мбит</button>
+                <button data-val="25">25 Мбит</button>
+              </div>
+            </div>
+
+            <div style="margin-bottom:10px;">
+              <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:5px;">Выход виртуальной камеры</label>
+              <div style="display:grid; grid-template-columns: 1fr 86px; gap:8px;">
+                <select id="outResSelect">
+                  <option value="1280x720">1280 × 720</option>
+                  <option value="1920x1080">1920 × 1080</option>
+                  <option value="2560x1440">2560 × 1440</option>
+                  <option value="3840x2160">3840 × 2160</option>
+                </select>
+                <select id="outFpsSelect">
+                  <option value="30">30 fps</option>
+                  <option value="60">60 fps</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:5px;">Сетевой интерфейс ПК</label>
+              <select id="ipSelect"></select>
+              <div class="url-row">
+                <input id="phoneUrlInput" class="url-input" readonly />
+                <button class="btn" id="copyUrlBtn" style="padding:6px 10px;">Копировать</button>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+      </details>
     </div>
   </main>
 
   <div id="toast" class="toast"></div>
 
   <script>
+    const QUALITY_PRESETS = {
+      '720p':    { phonePreset: '720p',  fps: 30, bitrate: 8,  outW: 1280, outH: 720,  label: '1280×720 • 30 fps • лёгкий' },
+      '1080p':   { phonePreset: '1080p', fps: 30, bitrate: 18, outW: 1920, outH: 1080, label: '1920×1080 • 30 fps • оптимально для созвонов' },
+      '1080p60': { phonePreset: '1080p', fps: 60, bitrate: 25, outW: 1920, outH: 1080, label: '1920×1080 • 60 fps • максимально плавно' },
+      '4k':      { phonePreset: '4k',    fps: 30, bitrate: 25, outW: 1920, outH: 1080, label: 'Захват 4K → суперчёткий 1080p выход' },
+    };
+
     let currentState = null;
     let lastQrUrl = '';
     let lastCamListJson = '';
     let toastTimer = null;
     let draggingSlider = false;
+    let userToggledConnect = false;
+    let wasConnected = null;
 
     const $ = (id) => document.getElementById(id);
 
@@ -639,9 +765,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       });
-      if (resp.ok) {
-        applyState(await resp.json());
-      }
+      if (resp.ok) applyState(await resp.json());
     }
 
     async function sendPhoneCmd(payload) {
@@ -652,8 +776,21 @@
       });
       if (!resp.ok) {
         const d = await resp.json().catch(() => ({}));
-        showToast(d.error || 'Не удалось отправить команду на телефон');
+        showToast(d.error || 'Телефон не подключён');
       }
+    }
+
+    function detectActiveQualityKey(s, p) {
+      if (p.connected) {
+        if (p.preset === '4k') return '4k';
+        if (p.preset === '720p') return '720p';
+        if (p.preset === '1080p' && Number(p.target_fps) >= 50) return '1080p60';
+        if (p.preset === '1080p') return '1080p';
+      }
+      if (s.out_width === 1280) return '720p';
+      if (s.out_width === 1920 && s.out_fps >= 50) return '1080p60';
+      if (s.out_width === 1920) return '1080p';
+      return '';
     }
 
     function applyState(st) {
@@ -666,32 +803,41 @@
       // Virtual camera pill & banner
       if (v.status === 'active') {
         $('vcamDot').className = 'dot ok';
-        $('vcamText').textContent = `Камера: ${v.device} (${v.backend})`;
+        $('vcamText').textContent = `Камера «${v.device}»`;
         $('driverBanner').classList.remove('visible');
       } else {
         $('vcamDot').className = 'dot err';
-        $('vcamText').textContent = 'Драйвер камеры не найден';
+        $('vcamText').textContent = 'Нужен драйвер';
         $('driverBanner').classList.add('visible');
       }
 
-      // Phone pill & badge
+      // Phone pill
       if (p.connected) {
         $('phoneDot').className = 'dot ok';
         const trMap = {
-          'webcodecs-usb': 'USB H.264',
-          'webcodecs-wifi': 'Wi-Fi H.264 Ultra',
-          'webrtc': 'WebRTC H.264',
+          'webcodecs-usb': 'USB',
+          'webcodecs-wifi': 'H.264 Ultra',
+          'webrtc': 'Wi-Fi',
         };
-        const tr = trMap[p.transport] || p.transport || '';
-        const extra = [tr, p.codec].filter(Boolean).join(' ');
+        const tr = trMap[p.transport] || '';
         $('phoneText').textContent =
-          `${p.device_name || 'Телефон'} • ${p.src_width}×${p.src_height} @ ${p.in_fps}fps` +
-          (extra ? ` (${extra})` : '');
+          `${p.device_name || 'Телефон'} • ${p.src_width}×${p.src_height}` +
+          (tr ? ` (${tr})` : '');
       } else {
         $('phoneDot').className = 'dot';
         $('phoneText').textContent = 'Ожидание телефона';
       }
 
+      // Auto-collapse Connect Card when phone connects, expand when disconnected (unless user manually toggled)
+      if (wasConnected !== p.connected) {
+        wasConnected = p.connected;
+        if (!userToggledConnect) {
+          $('connectCard').classList.toggle('collapsed', p.connected);
+        }
+      }
+      $('connectTitle').textContent = p.connected ? 'Подключить другой телефон' : 'Подключить телефон';
+
+      // Preview badge & stats
       if (s.paused) {
         $('badgeDot').className = 'dot warn';
         $('badgeText').textContent = 'ПАУЗА';
@@ -706,21 +852,85 @@
         $('badgeText').textContent = 'ОЖИДАНИЕ';
       }
 
-      $('previewStats').textContent =
-        `Выход: ${s.out_width}×${s.out_height} @ ${v.fps || s.out_fps}fps` +
-        (p.connected ? `  |  Вход: ${p.src_width}×${p.src_height} @ ${p.in_fps}fps` : '');
+      const effRot = s.auto_rotate ? (s.rotation + (p.auto_rotation || 0)) % 360 : s.rotation;
+      $('previewStats').textContent = p.connected
+        ? `${s.out_width}×${s.out_height} • ${Math.round(p.in_fps || v.fps)} fps` + (p.codec ? ` • ${p.codec}` : '')
+        : `${s.out_width}×${s.out_height}`;
 
       // Header quick buttons
       $('pauseBtn').classList.toggle('amber', s.paused);
       $('pauseBtn').textContent = s.paused ? '▶ Возобновить' : '⏸ Пауза';
       $('freezeBtn').classList.toggle('amber', s.frozen);
 
-      // Toolbar
+      // Quick bar under preview
+      $('phoneFlipBtn').disabled = !p.connected;
+      $('phoneDimBtn').disabled = !p.connected;
+      $('phoneDimBtn').classList.toggle('active', Boolean(p.dim_mode));
+      $('phoneTorchBtn').style.display = p.connected && p.torch_supported ? 'inline-flex' : 'none';
+      $('phoneTorchBtn').classList.toggle('active', Boolean(p.torch_on));
       $('mirrorHBtn').classList.toggle('active', s.mirror_h);
       $('mirrorVBtn').classList.toggle('active', s.mirror_v);
-      $('rotateBtn').textContent = `↻ Поворот ${s.rotation}°`;
+      $('rotateBtn').textContent = effRot ? `↻ Поворот ${effRot}°` : '↻ Повернуть';
       $('rotateBtn').classList.toggle('active', s.rotation !== 0);
       $('fitBtn').textContent = s.fit_mode === 'cover' ? '⛶ Заполнение (Cover)' : '⬜ Целиком (Fit)';
+
+      // Lens selector
+      $('lensBlock').classList.toggle('muted-block', !p.connected);
+      $('phoneBattery').textContent = p.connected && p.battery !== null ? `🔋 ${p.battery}%` : '';
+
+      const camsJson = JSON.stringify(p.cameras || []);
+      if (camsJson !== lastCamListJson) {
+        lastCamListJson = camsJson;
+        const sel = $('phoneCamSelect');
+        sel.innerHTML = '';
+        if (!p.cameras || p.cameras.length === 0) {
+          const opt = document.createElement('option');
+          opt.textContent = 'Подключи телефон, чтобы выбрать объектив';
+          sel.appendChild(opt);
+        } else {
+          for (const c of p.cameras) {
+            const opt = document.createElement('option');
+            opt.value = c.id;
+            opt.textContent = c.label;
+            sel.appendChild(opt);
+          }
+        }
+      }
+      if (p.active_camera_id) $('phoneCamSelect').value = p.active_camera_id;
+
+      // Unified Quality Preset
+      const qKey = detectActiveQualityKey(s, p);
+      for (const b of $('qualityPresetSeg').querySelectorAll('button')) {
+        b.classList.toggle('active', b.dataset.preset === qKey);
+      }
+      $('qualityCaption').textContent = qKey
+        ? QUALITY_PRESETS[qKey].label
+        : `Выход ${s.out_width}×${s.out_height} @ ${s.out_fps}fps`;
+
+      // Smart Zoom Slider (optical zoom when phone supports it, else digital crop)
+      const useOptical = Boolean(p.connected && p.optical_zoom_supported && p.optical_zoom_max > p.optical_zoom_min);
+      $('smartZoomLabel').textContent = useOptical ? 'Приближение (оптика)' : 'Приближение (зум)';
+      if (!draggingSlider) {
+        if (useOptical) {
+          $('smartZoomSlider').min = String(p.optical_zoom_min);
+          $('smartZoomSlider').max = String(Math.min(p.optical_zoom_max, 5));
+          $('smartZoomSlider').step = '0.1';
+          $('smartZoomSlider').value = String(p.optical_zoom || 1);
+          $('smartZoomVal').textContent = `${Number(p.optical_zoom || 1).toFixed(1)}×`;
+        } else {
+          $('smartZoomSlider').min = '1';
+          $('smartZoomSlider').max = '3';
+          $('smartZoomSlider').step = '0.05';
+          $('smartZoomSlider').value = String(s.zoom);
+          $('smartZoomVal').textContent = `${Number(s.zoom).toFixed(2)}×`;
+        }
+      }
+
+      // Auto-rotate switch
+      $('autoRotateToggle').checked = Boolean(s.auto_rotate);
+      $('autoRotateHint').textContent = s.auto_rotate
+        ? (p.auto_rotation ? `Активно: автоповорот ${p.auto_rotation}°` : 'Сам переворачивает картинку при повороте')
+        : 'Выключено (управление вручную)';
 
       // Network IP selector & QR
       const ipSel = $('ipSelect');
@@ -729,7 +939,7 @@
         for (const iface of n.interfaces) {
           const opt = document.createElement('option');
           opt.value = iface.ip;
-          opt.textContent = `${iface.ip}  (${iface.name})`;
+          opt.textContent = `${iface.ip} (${iface.name})`;
           ipSel.appendChild(opt);
         }
       }
@@ -741,54 +951,17 @@
         $('qrImg').src = `/api/qr.png?url=${encodeURIComponent(n.phone_url)}&t=${Date.now()}`;
       }
 
-      // Remote phone controls card
-      $('phoneCard').classList.toggle('disabled-card', !p.connected);
-      $('phoneBattery').textContent = p.connected && p.battery !== null ? `🔋 ${p.battery}%` : '';
-
-      const camsJson = JSON.stringify(p.cameras || []);
-      if (camsJson !== lastCamListJson) {
-        lastCamListJson = camsJson;
-        const sel = $('phoneCamSelect');
-        sel.innerHTML = '';
-        for (const c of (p.cameras || [])) {
-          const opt = document.createElement('option');
-          opt.value = c.id;
-          opt.textContent = c.label;
-          sel.appendChild(opt);
-        }
-      }
-      if (p.active_camera_id) $('phoneCamSelect').value = p.active_camera_id;
-
-      for (const b of $('phoneResSeg').querySelectorAll('button')) {
-        b.classList.toggle('active', b.dataset.val === p.preset);
-      }
-      for (const b of $('phoneFpsSeg').querySelectorAll('button')) {
-        b.classList.toggle('active', Number(b.dataset.val) === Number(p.target_fps));
-      }
+      // Advanced controls
       for (const b of $('phoneBitrateSeg').querySelectorAll('button')) {
         b.classList.toggle('active', Number(b.dataset.val) === Number(p.bitrate_mbps));
       }
 
-      $('phoneDimBtn').classList.toggle('active', Boolean(p.dim_mode));
-      $('phoneTorchBtn').style.display = p.torch_supported ? 'inline-flex' : 'none';
-      $('phoneTorchBtn').classList.toggle('active', Boolean(p.torch_on));
-
-      $('optZoomWrap').style.display = p.optical_zoom_supported ? 'block' : 'none';
-      if (p.optical_zoom_supported && !draggingSlider) {
-        $('optZoomSlider').min = String(p.optical_zoom_min || 1);
-        $('optZoomSlider').max = String(p.optical_zoom_max || 5);
-        $('optZoomSlider').value = String(p.optical_zoom || 1);
-        $('optZoomVal').textContent = `${Number(p.optical_zoom || 1).toFixed(1)}×`;
-      }
-
-      // Output format
       const resKey = `${s.out_width}x${s.out_height}`;
       if ([...$('outResSelect').options].some(o => o.value === resKey)) {
         $('outResSelect').value = resKey;
       }
       $('outFpsSelect').value = String(s.out_fps);
 
-      // Sliders (avoid fighting user drag)
       if (!draggingSlider) {
         $('zoomSlider').value = s.zoom;
         $('zoomVal').textContent = `${Number(s.zoom).toFixed(2)}×`;
@@ -814,38 +987,92 @@
       } catch (_) {}
     }
 
-    // Bind quick actions
-    $('pauseBtn').addEventListener('click', () => {
-      if (!currentState) return;
-      patchSettings({ paused: !currentState.settings.paused });
+    // Connect card manual toggle
+    $('connectToggle').addEventListener('click', () => {
+      userToggledConnect = true;
+      $('connectCard').classList.toggle('collapsed');
     });
-    $('freezeBtn').addEventListener('click', () => {
-      if (!currentState) return;
-      patchSettings({ frozen: !currentState.settings.frozen });
-    });
-    $('mirrorHBtn').addEventListener('click', () => {
-      if (!currentState) return;
-      patchSettings({ mirror_h: !currentState.settings.mirror_h });
-    });
-    $('mirrorVBtn').addEventListener('click', () => {
-      if (!currentState) return;
-      patchSettings({ mirror_v: !currentState.settings.mirror_v });
-    });
-    $('rotateBtn').addEventListener('click', () => {
-      if (!currentState) return;
-      patchSettings({ rotation: (currentState.settings.rotation + 90) % 360 });
-    });
-    $('fitBtn').addEventListener('click', () => {
-      if (!currentState) return;
-      patchSettings({ fit_mode: currentState.settings.fit_mode === 'cover' ? 'contain' : 'cover' });
-    });
+
+    // Quick actions
+    $('pauseBtn').addEventListener('click', () => currentState && patchSettings({ paused: !currentState.settings.paused }));
+    $('freezeBtn').addEventListener('click', () => currentState && patchSettings({ frozen: !currentState.settings.frozen }));
+    $('mirrorHBtn').addEventListener('click', () => currentState && patchSettings({ mirror_h: !currentState.settings.mirror_h }));
+    $('mirrorVBtn').addEventListener('click', () => currentState && patchSettings({ mirror_v: !currentState.settings.mirror_v }));
+    $('rotateBtn').addEventListener('click', () => currentState && patchSettings({ rotation: (currentState.settings.rotation + 90) % 360 }));
+    $('fitBtn').addEventListener('click', () => currentState && patchSettings({ fit_mode: currentState.settings.fit_mode === 'cover' ? 'contain' : 'cover' }));
+    $('autoRotateToggle').addEventListener('change', (e) => patchSettings({ auto_rotate: e.target.checked }));
+
     $('resetBtn').addEventListener('click', async () => {
       const resp = await fetch('/api/settings/reset', { method: 'POST' });
       if (resp.ok) {
         applyState(await resp.json());
-        showToast('Настройки кадра и цвета сброшены');
+        showToast('Цвет и кадр сброшены');
       }
     });
+
+    // Unified 1-click Quality Preset (syncs BOTH phone + PC virtual cam 1:1)
+    $('qualityPresetSeg').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const cfg = QUALITY_PRESETS[btn.dataset.preset];
+      if (!cfg) return;
+
+      await patchSettings({ out_width: cfg.outW, out_height: cfg.outH, out_fps: cfg.fps });
+      if (currentState?.phone?.connected) {
+        await sendPhoneCmd({ action: 'set_preset', preset: cfg.phonePreset, fps: cfg.fps });
+        await sendPhoneCmd({ action: 'set_bitrate', bitrate_mbps: cfg.bitrate });
+      }
+      showToast(`Качество: ${btn.textContent} (${cfg.label.split('•')[0].trim()})`);
+    });
+
+    // Smart Zoom Slider
+    let smartZoomTimer = null;
+    $('smartZoomSlider').addEventListener('pointerdown', () => { draggingSlider = true; });
+    $('smartZoomSlider').addEventListener('pointerup', () => { draggingSlider = false; });
+    $('smartZoomSlider').addEventListener('change', () => { draggingSlider = false; });
+    $('smartZoomSlider').addEventListener('input', () => {
+      const v = Number($('smartZoomSlider').value);
+      const p = currentState?.phone;
+      const useOptical = Boolean(p?.connected && p.optical_zoom_supported && p.optical_zoom_max > p.optical_zoom_min);
+      $('smartZoomVal').textContent = useOptical ? `${v.toFixed(1)}×` : `${v.toFixed(2)}×`;
+      clearTimeout(smartZoomTimer);
+      smartZoomTimer = setTimeout(() => {
+        if (useOptical) sendPhoneCmd({ action: 'set_optical_zoom', value: v });
+        else patchSettings({ zoom: v });
+      }, 45);
+    });
+    $('smartZoomVal').addEventListener('dblclick', () => {
+      const p = currentState?.phone;
+      const useOptical = Boolean(p?.connected && p.optical_zoom_supported);
+      if (useOptical) sendPhoneCmd({ action: 'set_optical_zoom', value: p.optical_zoom_min || 1 });
+      else patchSettings({ zoom: 1 });
+    });
+
+    // Phone quick controls
+    $('phoneCamSelect').addEventListener('change', (e) => {
+      if (e.target.value) sendPhoneCmd({ action: 'select_camera', device_id: e.target.value });
+    });
+    $('phoneFlipBtn').addEventListener('click', () => sendPhoneCmd({ action: 'flip_camera' }));
+    $('phoneDimBtn').addEventListener('click', () => {
+      if (currentState?.phone?.connected) sendPhoneCmd({ action: 'set_dim', value: !currentState.phone.dim_mode });
+    });
+    $('phoneTorchBtn').addEventListener('click', () => {
+      if (currentState?.phone?.connected) sendPhoneCmd({ action: 'set_torch', value: !currentState.phone.torch_on });
+    });
+
+    // Advanced manual controls
+    $('phoneBitrateSeg').addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (btn) sendPhoneCmd({ action: 'set_bitrate', bitrate_mbps: Number(btn.dataset.val) });
+    });
+
+    function updateOutputFormat() {
+      const [w, h] = $('outResSelect').value.split('x').map(Number);
+      const fps = Number($('outFpsSelect').value);
+      patchSettings({ out_width: w, out_height: h, out_fps: fps });
+    }
+    $('outResSelect').addEventListener('change', updateOutputFormat);
+    $('outFpsSelect').addEventListener('change', updateOutputFormat);
 
     $('ipSelect').addEventListener('change', (e) => patchSettings({ active_ip: e.target.value }));
     $('copyUrlBtn').addEventListener('click', async () => {
@@ -855,44 +1082,6 @@
       showToast('Ссылка скопирована');
     });
 
-    // Driver install & reconnect
-    $('installDriverBtn').addEventListener('click', async () => {
-      const btn = $('installDriverBtn');
-      btn.disabled = true;
-      btn.textContent = 'Установка... (подтверди UAC)';
-      try {
-        const resp = await fetch('/api/driver/install', { method: 'POST' });
-        const data = await resp.json();
-        if (data.status) applyState(data.status);
-        showToast(data.ok ? 'Драйвер PhoneCam установлен!' : 'Установка отменена или завершилась с ошибкой');
-      } catch (err) {
-        showToast('Ошибка запуска установщика');
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Установить драйвер (UAC)';
-      }
-    });
-
-    $('reconnectVcamBtn').addEventListener('click', async () => {
-      const resp = await fetch('/api/vcam/reconnect', { method: 'POST' });
-      if (resp.ok) {
-        const st = await resp.json();
-        applyState(st);
-        showToast(st.vcam.status === 'active' ? `Подключено: ${st.vcam.device}` : 'Драйвер всё ещё не найден');
-      }
-    });
-
-    // Output resolution & FPS
-    function updateOutputFormat() {
-      const [w, h] = $('outResSelect').value.split('x').map(Number);
-      const fps = Number($('outFpsSelect').value);
-      patchSettings({ out_width: w, out_height: h, out_fps: fps });
-      showToast(`Формат камеры: ${w}×${h} @ ${fps}fps`);
-    }
-    $('outResSelect').addEventListener('change', updateOutputFormat);
-    $('outFpsSelect').addEventListener('change', updateOutputFormat);
-
-    // Debounced slider wiring
     function bindSlider(sliderId, valId, key, fmtFn) {
       const el = $(sliderId);
       let timer = null;
@@ -906,7 +1095,6 @@
         timer = setTimeout(() => patchSettings({ [key]: v }), 40);
       });
     }
-
     bindSlider('zoomSlider', 'zoomVal', 'zoom', v => `${v.toFixed(2)}×`);
     bindSlider('panXSlider', 'panXVal', 'pan_x', v => `${Math.round(v * 100)}%`);
     bindSlider('panYSlider', 'panYVal', 'pan_y', v => `${Math.round(v * 100)}%`);
@@ -915,79 +1103,60 @@
     bindSlider('saturationSlider', 'saturationVal', 'saturation', v => v.toFixed(2));
     bindSlider('warmthSlider', 'warmthVal', 'warmth', v => String(Math.round(v)));
 
-    // Double-click value label to reset slider
     document.querySelectorAll('[data-reset]').forEach(span => {
-      span.addEventListener('dblclick', () => {
-        const key = span.dataset.reset;
-        const def = Number(span.dataset.default);
-        patchSettings({ [key]: def });
-      });
+      span.addEventListener('dblclick', () => patchSettings({ [span.dataset.reset]: Number(span.dataset.default) }));
     });
 
-    // Remote phone controls
-    $('phoneCamSelect').addEventListener('change', (e) => {
-      sendPhoneCmd({ action: 'select_camera', device_id: e.target.value });
-    });
-    $('phoneFlipBtn').addEventListener('click', () => sendPhoneCmd({ action: 'flip_camera' }));
-
-    $('phoneResSeg').addEventListener('click', (e) => {
-      const btn = e.target.closest('button');
-      if (!btn) return;
-      sendPhoneCmd({ action: 'set_preset', preset: btn.dataset.val });
-    });
-    $('phoneFpsSeg').addEventListener('click', (e) => {
-      const btn = e.target.closest('button');
-      if (!btn) return;
-      sendPhoneCmd({ action: 'set_preset', fps: Number(btn.dataset.val) });
-    });
-    $('phoneBitrateSeg').addEventListener('click', (e) => {
-      const btn = e.target.closest('button');
-      if (!btn) return;
-      sendPhoneCmd({ action: 'set_bitrate', bitrate_mbps: Number(btn.dataset.val) });
+    // Driver install & reconnect
+    $('installDriverBtn').addEventListener('click', async () => {
+      const btn = $('installDriverBtn');
+      btn.disabled = true;
+      btn.textContent = 'Установка... (подтверди UAC)';
+      try {
+        const resp = await fetch('/api/driver/install', { method: 'POST' });
+        const data = await resp.json();
+        if (data.status) applyState(data.status);
+        showToast(data.ok ? 'Драйвер PhoneCam установлен!' : 'Установка не завершилась');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Установить драйвер (UAC)';
+      }
     });
 
-    $('phoneDimBtn').addEventListener('click', () => {
-      if (!currentState) return;
-      sendPhoneCmd({ action: 'set_dim', value: !currentState.phone.dim_mode });
-    });
-    $('phoneTorchBtn').addEventListener('click', () => {
-      if (!currentState) return;
-      sendPhoneCmd({ action: 'set_torch', value: !currentState.phone.torch_on });
-    });
-
-    let optZoomTimer = null;
-    $('optZoomSlider').addEventListener('pointerdown', () => { draggingSlider = true; });
-    $('optZoomSlider').addEventListener('pointerup', () => { draggingSlider = false; });
-    $('optZoomSlider').addEventListener('input', (e) => {
-      const v = Number(e.target.value);
-      $('optZoomVal').textContent = `${v.toFixed(1)}×`;
-      clearTimeout(optZoomTimer);
-      optZoomTimer = setTimeout(() => sendPhoneCmd({ action: 'set_optical_zoom', value: v }), 60);
+    $('reconnectVcamBtn').addEventListener('click', async () => {
+      const resp = await fetch('/api/vcam/reconnect', { method: 'POST' });
+      if (resp.ok) {
+        const st = await resp.json();
+        applyState(st);
+        showToast(st.vcam.status === 'active' ? `Подключено: ${st.vcam.device}` : 'Драйвер не найден');
+      }
     });
 
+    // ADB USB detection
     async function pollAdb() {
       try {
         const resp = await fetch('/api/adb/devices', { cache: 'no-store' });
         if (!resp.ok) return;
         const data = await resp.json();
+        const box = $('usbBox');
         const el = $('adbStatusText');
         const btn = $('adbConnectBtn');
         if (!data.adb_available) {
-          el.textContent = 'ADB не найден';
-          btn.disabled = true;
+          box.style.display = 'none';
           return;
         }
+        box.style.display = 'flex';
         const ready = (data.devices || []).filter(d => d.state === 'device');
         if (ready.length > 0) {
           el.textContent = `найден ${ready[0].model}`;
           el.style.color = '#10b981';
           btn.disabled = false;
         } else if ((data.devices || []).some(d => d.state === 'unauthorized')) {
-          el.textContent = 'подтверди отладку на телефоне';
+          el.textContent = 'разреши отладку на телефоне';
           el.style.color = '#f59e0b';
           btn.disabled = false;
         } else {
-          el.textContent = 'подключи кабель (с отладкой по USB)';
+          el.textContent = 'подключи кабель к ПК';
           el.style.color = 'var(--muted)';
           btn.disabled = false;
         }
@@ -1000,13 +1169,7 @@
       try {
         const resp = await fetch('/api/adb/connect', { method: 'POST' });
         const data = await resp.json();
-        if (data.ok) {
-          showToast(`Открыл PhoneCam по USB на ${data.device}!`);
-        } else {
-          showToast(data.error || 'Не удалось подключить Android по USB');
-        }
-      } catch (_) {
-        showToast('Ошибка ADB');
+        showToast(data.ok ? `Открыл PhoneCam по USB на ${data.device}!` : (data.error || 'Не удалось подключить по USB'));
       } finally {
         btn.disabled = false;
         pollAdb();

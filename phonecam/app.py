@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import ctypes
 import logging
 import os
 import signal
@@ -287,6 +288,13 @@ def main(argv: Optional[list[str]] = None) -> None:
                 webbrowser.open(f"http://127.0.0.1:{args.http_port}")
             return
 
+    timer_boosted = False
+    try:
+        ctypes.windll.winmm.timeBeginPeriod(1)
+        timer_boosted = True
+    except Exception:
+        pass
+
     try:
         runtime = PhoneCamRuntime(data_dir, args.http_port, args.https_port)
         runtime.start()
@@ -313,6 +321,11 @@ def main(argv: Optional[list[str]] = None) -> None:
         else:
             _run_with_tray(runtime, open_browser=not args.no_browser)
     finally:
+        if timer_boosted:
+            try:
+                ctypes.windll.winmm.timeEndPeriod(1)
+            except Exception:
+                pass
         if instance_lock is not None:
             instance_lock.release()
 
