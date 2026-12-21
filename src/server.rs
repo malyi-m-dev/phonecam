@@ -173,30 +173,60 @@ impl ServerCtx {
         pc: Option<Arc<RTCPeerConnection>>,
         cmd_tx: Option<mpsc::UnboundedSender<String>>,
     ) -> u64 {
-        let mut g = self.active_session.lock().await;
-        if let Some(old_pc) = g.pc.take() {
-            let _ = old_pc.close().await;
+        let (new_id, old_pc) = {
+            let mut g = self.active_session.lock().await;
+            let old_pc = g.pc.take();
+            let new_id = self.next_session_id.fetch_add(1, Ordering::SeqCst) + 1;
+            g.id = new_id;
+            g.pc = pc;
+            g.cmd_tx = cmd_tx;
+            (new_id, old_pc)
+        }; // Release lock BEFORE closing old_pc so on_peer_connection_state_change cannot deadlock!
+
+        if let Some(old_pc) = old_pc {
+            tokio::spawn(async move {
+                let _ = old_pc.close().await;
+            });
         }
-        g.cmd_tx = None;
 
-        let new_id = self.next_session_id.fetch_add(1, Ordering::SeqCst) + 1;
-        g.id = new_id;
-        g.pc = pc;
-        g.cmd_tx = cmd_tx;
-
+        // Clear stale telemetry (camera list, auto_rotation, codec) from previous phone
+        self.state.set_phone_connected(false, "", "");
+        self.vcam.clear_live_frame();
         let _ = self.decode_tx.try_send(DecodeMsg::Reset);
         new_id
     }
 
     async fn end_session_if_current(&self, session_id: u64) {
-        let mut g = self.active_session.lock().await;
-        if g.id != session_id {
-            return;
+        let old_pc = {
+            let mut g = self.active_session.lock().await;
+            if g.id != session_id {
+                return;
+            }
+            g.cmd_tx = None;
+            g.pc.take()
+        };
+        if let Some(old_pc) = old_pc {
+            tokio::spawn(async move {
+                let _ = old_pc.close().await;
+            });
         }
-        if let Some(old_pc) = g.pc.take() {
-            let _ = old_pc.close().await;
+        self.state.set_phone_connected(false, "", "");
+        self.vcam.clear_live_frame();
+    }
+
+    pub async fn force_disconnect(&self) {
+        let old_pc = {
+            let mut g = self.active_session.lock().await;
+            self.next_session_id.fetch_add(1, Ordering::SeqCst);
+            g.cmd_tx = None;
+            g.pc.take()
+        };
+        if let Some(old_pc) = old_pc {
+            tokio::spawn(async move {
+                let _ = old_pc.close().await;
+            });
         }
-        g.cmd_tx = None;
+        let _ = self.decode_tx.try_send(DecodeMsg::Reset);
         self.state.set_phone_connected(false, "", "");
         self.vcam.clear_live_frame();
     }
@@ -204,11 +234,14 @@ impl ServerCtx {
     pub async fn shutdown(&self) {
         self.shutting_down.store(true, Ordering::SeqCst);
         self.vcam.wake_preview_watchers();
-        let mut g = self.active_session.lock().await;
-        if let Some(pc) = g.pc.take() {
+        let old_pc = {
+            let mut g = self.active_session.lock().await;
+            g.cmd_tx = None;
+            g.pc.take()
+        };
+        if let Some(pc) = old_pc {
             let _ = pc.close().await;
         }
-        g.cmd_tx = None;
         let _ = self.decode_tx.try_send(DecodeMsg::Stop);
     }
 }
@@ -253,11 +286,13 @@ pub async fn start_servers(
         .route("/ca.crt", get(handle_ca_cert))
         .route("/api/ping", get(handle_ping))
         .route("/api/offer", post(handle_webrtc_offer))
+        .route("/api/disconnect", post(handle_phone_disconnect))
         .route("/ws/h264", get(handle_ws_h264))
         .route("/api/status", get(handle_status))
         .route("/api/settings", post(handle_update_settings))
         .route("/api/settings/reset", post(handle_reset_settings))
         .route("/api/phone/command", post(handle_phone_command))
+        .route("/api/phone/disconnect", post(handle_phone_disconnect))
         .route("/api/vcam/reconnect", post(handle_vcam_reconnect))
         .route("/api/driver/install", post(handle_driver_install))
         .route("/api/driver/uninstall", post(handle_driver_uninstall))
@@ -275,6 +310,7 @@ pub async fn start_servers(
         .route("/ca.crt", get(handle_ca_cert))
         .route("/api/ping", get(handle_ping))
         .route("/api/offer", post(handle_webrtc_offer))
+        .route("/api/disconnect", post(handle_phone_disconnect))
         .route("/ws/h264", get(handle_ws_h264))
         .with_state(ctx.clone());
 
@@ -287,6 +323,24 @@ pub async fn start_servers(
 
     let (shutdown_tx, mut shutdown_rx1) = tokio::sync::watch::channel(false);
     let mut shutdown_rx2 = shutdown_tx.subscribe();
+    let mut shutdown_rx3 = shutdown_tx.subscribe();
+
+    // Watchdog: auto-clean stale sessions when a phone tab is closed without sending WebRTC BYE
+    let watchdog_ctx = ctx.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(2));
+        loop {
+            tokio::select! {
+                _ = shutdown_rx3.changed() => break,
+                _ = tick.tick() => {
+                    if watchdog_ctx.state.is_stream_stale(Duration::from_secs(5)) {
+                        info!("No frames received for >5s — closing stale phone session.");
+                        watchdog_ctx.force_disconnect().await;
+                    }
+                }
+            }
+        }
+    });
 
     // Serve HTTP
     tokio::spawn(async move {
@@ -407,6 +461,12 @@ async fn handle_phone_command(
         StatusCode::CONFLICT,
         Json(json!({ "ok": false, "error": "Телефон не подключён" })),
     )
+}
+
+async fn handle_phone_disconnect(State(ctx): State<ServerCtx>) -> Json<Value> {
+    info!("Phone disconnect requested.");
+    ctx.force_disconnect().await;
+    Json(ctx.state.to_status_json())
 }
 
 async fn handle_vcam_reconnect(State(ctx): State<ServerCtx>) -> Json<Value> {
@@ -804,6 +864,15 @@ async fn handle_webrtc_offer_inner(ctx: ServerCtx, req: OfferRequest) -> Result<
                 match st {
                     RTCPeerConnectionState::Connected => {
                         ctx.state.set_phone_connected(true, &dev, "webrtc");
+                    }
+                    RTCPeerConnectionState::Disconnected => {
+                        let ctx_d = ctx.clone();
+                        tokio::spawn(async move {
+                            tokio::time::sleep(Duration::from_secs(3)).await;
+                            if ctx_d.state.is_stream_stale(Duration::from_secs(3)) {
+                                ctx_d.end_session_if_current(session_id).await;
+                            }
+                        });
                     }
                     RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed => {
                         ctx.end_session_if_current(session_id).await;

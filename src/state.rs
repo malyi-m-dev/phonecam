@@ -87,6 +87,8 @@ pub struct PhoneTelemetry {
     pub auto_rotation: i32,
     pub battery: Option<i32>,
     #[serde(skip_serializing)]
+    pub connected_instant: Option<Instant>,
+    #[serde(skip_serializing)]
     pub last_frame_instant: Option<Instant>,
 }
 
@@ -115,6 +117,7 @@ impl Default for PhoneTelemetry {
             optical_zoom_max: 1.0,
             auto_rotation: 0,
             battery: None,
+            connected_instant: None,
             last_frame_instant: None,
         }
     }
@@ -296,6 +299,9 @@ impl AppState {
         let mut g = self.inner.write().unwrap();
         g.phone.connected = connected;
         if connected {
+            if g.phone.connected_instant.is_none() {
+                g.phone.connected_instant = Some(Instant::now());
+            }
             if !device_name.is_empty() {
                 g.phone.device_name = device_name.to_string();
             }
@@ -312,8 +318,23 @@ impl AppState {
             g.phone.torch_on = false;
             g.phone.dim_mode = false;
             g.phone.auto_rotation = 0;
+            g.phone.connected_instant = None;
             g.phone.last_frame_instant = None;
         }
+    }
+
+    pub fn is_stream_stale(&self, max_age: std::time::Duration) -> bool {
+        let g = self.inner.read().unwrap();
+        if !g.phone.connected {
+            return false;
+        }
+        if let Some(last) = g.phone.last_frame_instant {
+            return last.elapsed() > max_age;
+        }
+        if let Some(conn_ts) = g.phone.connected_instant {
+            return conn_ts.elapsed() > max_age + std::time::Duration::from_secs(4);
+        }
+        false
     }
 
     pub fn update_phone_telemetry(&self, payload: &Value) {

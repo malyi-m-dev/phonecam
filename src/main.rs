@@ -47,9 +47,9 @@ struct Cli {
 
 fn init_logging(data_dir: &std::path::Path, debug: bool, console_mode: bool) {
     let filter = if debug {
-        "phonecam=debug,webrtc=info"
+        "PhoneCam=debug,phonecam=debug,webrtc=info"
     } else {
-        "phonecam=info,webrtc=warn"
+        "PhoneCam=info,phonecam=info,webrtc=warn"
     };
 
     if console_mode {

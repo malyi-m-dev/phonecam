@@ -1242,6 +1242,7 @@
       els.video.srcObject = null;
       setStatus('', 'Остановлено');
       els.startOverlay.classList.remove('hidden');
+      try { fetch('/api/disconnect', { method: 'POST', keepalive: true }).catch(() => {}); } catch (_) {}
     }
 
     async function switchCamera(deviceId) {
@@ -1457,6 +1458,12 @@
     els.video.addEventListener('resize', () => {
       if (els.video.videoWidth > els.video.videoHeight && app.autoRotation !== 0) {
         updateAutoRotation(0);
+      }
+    });
+
+    window.addEventListener('pagehide', () => {
+      if (app.running && navigator.sendBeacon) {
+        try { navigator.sendBeacon('/api/disconnect'); } catch (_) {}
       }
     });
 

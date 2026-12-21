@@ -500,6 +500,7 @@
     </div>
 
     <div class="header-actions">
+      <button class="btn" id="disconnectBtn" style="display:none;" title="Отключить текущий телефон">✕ Отключить</button>
       <button class="btn" id="freezeBtn">❄ Стоп-кадр</button>
       <button class="btn" id="pauseBtn">⏸ Пауза</button>
     </div>
@@ -858,6 +859,7 @@
         : `${s.out_width}×${s.out_height}`;
 
       // Header quick buttons
+      $('disconnectBtn').style.display = p.connected ? 'inline-flex' : 'none';
       $('pauseBtn').classList.toggle('amber', s.paused);
       $('pauseBtn').textContent = s.paused ? '▶ Возобновить' : '⏸ Пауза';
       $('freezeBtn').classList.toggle('amber', s.frozen);
@@ -994,6 +996,13 @@
     });
 
     // Quick actions
+    $('disconnectBtn').addEventListener('click', async () => {
+      const resp = await fetch('/api/phone/disconnect', { method: 'POST' });
+      if (resp.ok) {
+        applyState(await resp.json());
+        showToast('Телефон отключён');
+      }
+    });
     $('pauseBtn').addEventListener('click', () => currentState && patchSettings({ paused: !currentState.settings.paused }));
     $('freezeBtn').addEventListener('click', () => currentState && patchSettings({ frozen: !currentState.settings.frozen }));
     $('mirrorHBtn').addEventListener('click', () => currentState && patchSettings({ mirror_h: !currentState.settings.mirror_h }));
