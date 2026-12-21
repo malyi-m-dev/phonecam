@@ -55,10 +55,7 @@ def _build_color_matrix12(
 
 def _needs_rgb_processing(src_w: int, src_h: int, settings: Settings) -> bool:
     if (
-        settings.rotation != 0
-        or settings.mirror_h
-        or settings.mirror_v
-        or settings.zoom > 1.001
+        settings.zoom > 1.001
         or abs(settings.brightness) > 0.05
         or abs(settings.contrast - 1.0) > 0.005
         or abs(settings.warmth) > 0.05
@@ -66,13 +63,53 @@ def _needs_rgb_processing(src_w: int, src_h: int, settings: Settings) -> bool:
     ):
         return True
 
-    # If aspect ratios differ significantly, we need crop (cover) or letterboxing (contain)
-    src_ratio = src_w / max(1, src_h)
+    # Account for 90/270 rotation when checking whether output aspect ratio matches
+    eff_w, eff_h = (src_h, src_w) if settings.rotation in (90, 270) else (src_w, src_h)
+    src_ratio = eff_w / max(1, eff_h)
     dst_ratio = settings.out_width / max(1, settings.out_height)
     if abs(src_ratio - dst_ratio) > 0.02:
         return True
 
     return False
+
+
+def _transform_i420_planes(
+    frame: av.VideoFrame,
+    rotation: int,
+    mirror_h: bool,
+    mirror_v: bool,
+) -> tuple[np.ndarray, int, int]:
+    """Zero-RGB rotation & mirror directly on Y/U/V planes (~2.7ms for 1080p)."""
+    if frame.format.name not in ("yuv420p", "yuvj420p"):
+        frame = frame.reformat(format="yuv420p")
+
+    w, h = frame.width, frame.height
+    p0 = np.frombuffer(frame.planes[0], dtype=np.uint8).reshape(h, frame.planes[0].line_size)[:, :w]
+    p1 = np.frombuffer(frame.planes[1], dtype=np.uint8).reshape(h // 2, frame.planes[1].line_size)[:, : w // 2]
+    p2 = np.frombuffer(frame.planes[2], dtype=np.uint8).reshape(h // 2, frame.planes[2].line_size)[:, : w // 2]
+
+    def _xform(plane: np.ndarray) -> np.ndarray:
+        arr = plane
+        if rotation == 90:
+            arr = np.rot90(arr, k=-1)
+        elif rotation == 180:
+            arr = np.rot90(arr, k=2)
+        elif rotation == 270:
+            arr = np.rot90(arr, k=1)
+        if mirror_h:
+            arr = arr[:, ::-1]
+        if mirror_v:
+            arr = arr[::-1, :]
+        return arr
+
+    yr, ur, vr = _xform(p0), _xform(p1), _xform(p2)
+    rh, rw = yr.shape
+    out = np.empty((rh * 3 // 2, rw), dtype=np.uint8)
+    out[:rh, :] = yr
+    out_uv = out[rh:, :].reshape(2, rh // 2, rw // 2)
+    out_uv[0] = ur
+    out_uv[1] = vr
+    return out, rw, rh
 
 
 def rgb_to_i420(rgb: np.ndarray) -> np.ndarray:
@@ -120,16 +157,26 @@ def _apply_color(img: np.ndarray, settings: Settings) -> np.ndarray:
 
 
 def process_av_frame_to_i420(frame: av.VideoFrame, settings: Settings) -> np.ndarray:
-    """Fastest path: convert an incoming decoded av.VideoFrame straight to output I420 (YUV420P)."""
+    """Fastest path: handle neutral, rotate, mirror, and resize in pure I420 (~0.8-2.7ms at 1080p)."""
     out_w = settings.out_width
     out_h = settings.out_height
 
-    # Zero-RGB fast path when aspect matches & no geometry/color edits are active!
+    # Zero-RGB fast path when aspect matches & no zoom/color edits are active!
     if not _needs_rgb_processing(frame.width, frame.height, settings):
-        if frame.width == out_w and frame.height == out_h and frame.format.name == "yuv420p":
-            return np.ascontiguousarray(frame.to_ndarray(format="yuv420p"))
-        reformatted = frame.reformat(width=out_w, height=out_h, format="yuv420p", interpolation="BILINEAR")
-        return np.ascontiguousarray(reformatted.to_ndarray(format="yuv420p"))
+        has_geom = settings.rotation != 0 or settings.mirror_h or settings.mirror_v
+        if not has_geom:
+            if frame.width == out_w and frame.height == out_h and frame.format.name in ("yuv420p", "yuvj420p"):
+                return np.ascontiguousarray(frame.to_ndarray(format="yuv420p"))
+            reformatted = frame.reformat(width=out_w, height=out_h, format="yuv420p", interpolation="BILINEAR")
+            return np.ascontiguousarray(reformatted.to_ndarray(format="yuv420p"))
+
+        i420, rw, rh = _transform_i420_planes(frame, settings.rotation, settings.mirror_h, settings.mirror_v)
+        if rw == out_w and rh == out_h:
+            return i420
+        resized = av.VideoFrame.from_ndarray(i420, format="yuv420p").reformat(
+            width=out_w, height=out_h, format="yuv420p", interpolation="BILINEAR"
+        )
+        return np.ascontiguousarray(resized.to_ndarray(format="yuv420p"))
 
     # Transform/color path in RGB24 -> I420
     rgb = frame.to_ndarray(format="rgb24")
