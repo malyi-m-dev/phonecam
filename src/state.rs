@@ -107,7 +107,7 @@ impl Default for PhoneTelemetry {
             facing: "environment".to_string(),
             preset: "1080p".to_string(),
             target_fps: 30,
-            bitrate_mbps: 18,
+            bitrate_mbps: 12,
             dim_mode: false,
             torch_supported: false,
             torch_on: false,

@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
 $cargoBin = "$env:USERPROFILE\.cargo\bin"
@@ -26,6 +26,13 @@ cargo build --release
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $built = Get-Item "target\release\PhoneCam.exe"
+New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+try {
+    Copy-Item $built.FullName "dist\PhoneCam.exe" -Force
+    $distNote = "dist\PhoneCam.exe updated"
+} catch {
+    $distNote = "dist\PhoneCam.exe is currently running (close it or rename before copying)"
+}
 Write-Host ""
 Write-Host "Build complete!" -ForegroundColor Green
-Write-Host "Output: $($built.FullName) ($([math]::Round($built.Length / 1MB, 2)) MB)" -ForegroundColor Green
+Write-Host "Output: $($built.FullName) ($([math]::Round($built.Length / 1MB, 2)) MB) — $distNote" -ForegroundColor Green

@@ -722,7 +722,7 @@ async fn run_ws_h264(socket: WebSocket, ctx: ServerCtx, is_usb: bool, device_nam
     ctx.end_session_if_current(session_id).await;
 }
 
-// ---------- Native Rust WebRTC (H.264 Constrained High / High / Main / Baseline L5.1 + 25Mbps REMB) ----------
+// ---------- Native Rust WebRTC (H.264 Constrained High / High / Main / Baseline L5.1 + 20Mbps REMB) ----------
 
 #[derive(Deserialize)]
 struct OfferRequest {

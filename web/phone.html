@@ -455,9 +455,9 @@
         <label>Битрейт (качество)</label>
         <div class="seg" id="bitrateSeg">
           <button data-val="6">6 Мбит</button>
-          <button data-val="12">12 Мбит</button>
-          <button data-val="18" class="active">18 Мбит</button>
-          <button data-val="25">25 Мбит</button>
+          <button data-val="12" class="active">12 Мбит</button>
+          <button data-val="16">16 Мбит</button>
+          <button data-val="20">20 Мбит</button>
         </div>
       </div>
 
@@ -556,7 +556,7 @@
       facing: 'environment',
       preset: localStorage.getItem('pc_preset') || '1080p',
       fps: Number(localStorage.getItem('pc_fps') || 30),
-      bitrateMbps: Number(localStorage.getItem('pc_bitrate') || 12),
+      bitrateMbps: Math.min(20, Math.max(4, Number(localStorage.getItem('pc_bitrate') || 12))),
       torchSupported: false,
       torchOn: false,
       opticalZoomSupported: false,
