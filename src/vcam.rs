@@ -223,6 +223,7 @@ pub struct VirtualCameraWorker {
     live: Arc<(Mutex<LiveSlot>, Condvar)>,
     preview_src: Arc<(Mutex<PreviewSrcSlot>, Condvar)>,
     preview_out: Arc<(Mutex<PreviewOutSlot>, Condvar)>,
+    buf_pool: Arc<Mutex<Vec<Vec<u8>>>>,
     worker_handle: Mutex<Option<JoinHandle<()>>>,
     preview_handle: Mutex<Option<JoinHandle<()>>>,
 }
@@ -258,8 +259,31 @@ impl VirtualCameraWorker {
                 }),
                 Condvar::new(),
             )),
+            buf_pool: Arc::new(Mutex::new(Vec::with_capacity(4))),
             worker_handle: Mutex::new(None),
             preview_handle: Mutex::new(None),
+        }
+    }
+
+    /// Borrow a reusable RGBA frame buffer to avoid allocating 8.3 MB on every frame.
+    pub fn acquire_buffer(&self, size: usize) -> Vec<u8> {
+        let mut pool = self.buf_pool.lock().unwrap();
+        while let Some(mut v) = pool.pop() {
+            if v.capacity() >= size {
+                v.resize(size, 255);
+                return v;
+            }
+        }
+        vec![255u8; size]
+    }
+
+    fn recycle_arc(pool: &Arc<Mutex<Vec<Vec<u8>>>>, arc: Arc<Vec<u8>>) {
+        if let Ok(buf) = Arc::try_unwrap(arc) {
+            if let Ok(mut p) = pool.lock() {
+                if p.len() < 4 {
+                    p.push(buf);
+                }
+            }
         }
     }
 
@@ -273,11 +297,21 @@ impl VirtualCameraWorker {
         let live = self.live.clone();
         let preview_src = self.preview_src.clone();
         let preview_out = self.preview_out.clone();
+        let buf_pool1 = self.buf_pool.clone();
 
         let h1 = thread::Builder::new()
             .name("vcam-worker".into())
             .spawn(move || {
-                Self::vcam_loop(state, enable_output, stop, reopen, live, preview_src, preview_out);
+                Self::vcam_loop(
+                    state,
+                    enable_output,
+                    stop,
+                    reopen,
+                    live,
+                    preview_src,
+                    preview_out,
+                    buf_pool1,
+                );
             })
             .expect("spawn vcam-worker");
         *self.worker_handle.lock().unwrap() = Some(h1);
@@ -285,10 +319,11 @@ impl VirtualCameraWorker {
         let stop2 = self.stop.clone();
         let preview_src2 = self.preview_src.clone();
         let preview_out2 = self.preview_out.clone();
+        let buf_pool2 = self.buf_pool.clone();
         let h2 = thread::Builder::new()
             .name("preview-encoder".into())
             .spawn(move || {
-                Self::preview_loop(stop2, preview_src2, preview_out2);
+                Self::preview_loop(stop2, preview_src2, preview_out2, buf_pool2);
             })
             .expect("spawn preview-encoder");
         *self.preview_handle.lock().unwrap() = Some(h2);
@@ -315,14 +350,20 @@ impl VirtualCameraWorker {
     }
 
     pub fn submit_frame(&self, width: u32, height: u32, rgba_bottom_up: Vec<u8>) {
-        let (lock, cv) = &*self.live;
-        let mut slot = lock.lock().unwrap();
-        slot.frame = Some(Arc::new(rgba_bottom_up));
-        slot.width = width;
-        slot.height = height;
-        slot.last_ts = Some(Instant::now());
-        slot.seq = slot.seq.wrapping_add(1);
-        cv.notify_one();
+        let prev = {
+            let (lock, cv) = &*self.live;
+            let mut slot = lock.lock().unwrap();
+            let old = slot.frame.replace(Arc::new(rgba_bottom_up));
+            slot.width = width;
+            slot.height = height;
+            slot.last_ts = Some(Instant::now());
+            slot.seq = slot.seq.wrapping_add(1);
+            cv.notify_one();
+            old
+        };
+        if let Some(old_arc) = prev {
+            Self::recycle_arc(&self.buf_pool, old_arc);
+        }
     }
 
     pub fn clear_live_frame(&self) {
@@ -363,6 +404,7 @@ impl VirtualCameraWorker {
         stop: Arc<AtomicBool>,
         src: Arc<(Mutex<PreviewSrcSlot>, Condvar)>,
         out: Arc<(Mutex<PreviewOutSlot>, Condvar)>,
+        buf_pool: Arc<Mutex<Vec<Vec<u8>>>>,
     ) {
         let mut last_src_seq = u64::MAX;
         let mut last_encode = Instant::now() - Duration::from_secs(1);
@@ -379,14 +421,20 @@ impl VirtualCameraWorker {
                     continue;
                 }
                 last_src_seq = g.seq;
-                g.frame.clone()
+                g.frame.take()
             };
 
             let watchers = out.0.lock().unwrap().watchers;
             if watchers == 0 {
+                if let Some((rgba, _, _)) = item {
+                    Self::recycle_arc(&buf_pool, rgba);
+                }
                 continue;
             }
             if last_encode.elapsed() < Duration::from_millis(38) {
+                if let Some((rgba, _, _)) = item {
+                    Self::recycle_arc(&buf_pool, rgba);
+                }
                 continue;
             }
 
@@ -399,6 +447,7 @@ impl VirtualCameraWorker {
                     g.seq = g.seq.wrapping_add(1);
                     cv.notify_all();
                 }
+                Self::recycle_arc(&buf_pool, rgba);
             }
         }
     }
@@ -411,6 +460,7 @@ impl VirtualCameraWorker {
         live: Arc<(Mutex<LiveSlot>, Condvar)>,
         preview_src: Arc<(Mutex<PreviewSrcSlot>, Condvar)>,
         preview_out: Arc<(Mutex<PreviewOutSlot>, Condvar)>,
+        buf_pool: Arc<Mutex<Vec<Vec<u8>>>>,
     ) {
         while !stop.load(Ordering::Relaxed) {
             reopen.store(false, Ordering::SeqCst);
@@ -445,7 +495,7 @@ impl VirtualCameraWorker {
 
             let standby_card = Arc::new(render_status_card_rgba_bottom_up(width, height, [56, 189, 248]));
             let paused_card = Arc::new(render_status_card_rgba_bottom_up(width, height, [251, 191, 36]));
-            let idle_wait = Duration::from_millis(1000 / fps.clamp(1, 30) as u64);
+            let idle_wait = Duration::from_millis(66); // Only re-send standby/frozen at ~15fps; live frames wake immediately!
 
             let mut last_seq = u64::MAX;
             let mut fps_count = 0u32;
@@ -506,11 +556,19 @@ impl VirtualCameraWorker {
 
                 // Hand off to decoupled preview encoder only when someone watches the dashboard
                 if preview_out.0.lock().unwrap().watchers > 0 {
-                    let (plock, pcv) = &*preview_src;
-                    let mut pg = plock.lock().unwrap();
-                    pg.frame = Some((frame_arc, width, height));
-                    pg.seq = pg.seq.wrapping_add(1);
-                    pcv.notify_one();
+                    let old_prev = {
+                        let (plock, pcv) = &*preview_src;
+                        let mut pg = plock.lock().unwrap();
+                        let old = pg.frame.replace((frame_arc, width, height));
+                        pg.seq = pg.seq.wrapping_add(1);
+                        pcv.notify_one();
+                        old
+                    };
+                    if let Some((old_arc, _, _)) = old_prev {
+                        Self::recycle_arc(&buf_pool, old_arc);
+                    }
+                } else {
+                    Self::recycle_arc(&buf_pool, frame_arc);
                 }
 
                 fps_count += 1;

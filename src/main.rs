@@ -6,6 +6,7 @@ mod h264;
 mod network;
 mod paths;
 mod processing;
+mod rtp_h264;
 mod server;
 mod state;
 mod tray;

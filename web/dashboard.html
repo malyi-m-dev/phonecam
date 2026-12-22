@@ -736,10 +736,10 @@
 
   <script>
     const QUALITY_PRESETS = {
-      '720p':    { phonePreset: '720p',  fps: 30, bitrate: 8,  outW: 1280, outH: 720,  label: '1280×720 • 30 fps • лёгкий' },
-      '1080p':   { phonePreset: '1080p', fps: 30, bitrate: 18, outW: 1920, outH: 1080, label: '1920×1080 • 30 fps • оптимально для созвонов' },
-      '1080p60': { phonePreset: '1080p', fps: 60, bitrate: 25, outW: 1920, outH: 1080, label: '1920×1080 • 60 fps • максимально плавно' },
-      '4k':      { phonePreset: '4k',    fps: 30, bitrate: 25, outW: 1920, outH: 1080, label: 'Захват 4K → суперчёткий 1080p выход' },
+      '720p':    { phonePreset: '720p',  fps: 30, bitrate: 6,  outW: 1280, outH: 720,  label: '1280×720 • 30 fps • лёгкий для Wi-Fi' },
+      '1080p':   { phonePreset: '1080p', fps: 30, bitrate: 12, outW: 1920, outH: 1080, label: '1920×1080 • 30 fps • оптимально для созвонов' },
+      '1080p60': { phonePreset: '1080p', fps: 60, bitrate: 16, outW: 1920, outH: 1080, label: '1920×1080 • 60 fps • плавно без потерь пакетов' },
+      '4k':      { phonePreset: '4k',    fps: 30, bitrate: 20, outW: 1920, outH: 1080, label: 'Захват 4K → суперчёткий 1080p выход' },
     };
 
     let currentState = null;

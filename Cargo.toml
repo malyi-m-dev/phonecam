@@ -1,6 +1,6 @@
 [package]
 name = "phonecam"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2021"
 description = "Native Rust 1080p/4K iPhone & Android webcam for Windows via WebRTC & WebCodecs PWA"
 

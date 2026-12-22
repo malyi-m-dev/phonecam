@@ -178,8 +178,9 @@ pub fn process_nv12_to_rgba_bottom_up(frame: &Nv12Frame, settings: &Settings, ou
             (0, 0, out_w, out_h, cx0, cy0, cw, ch)
         };
 
-    // Precompute X mapping table (eff_x for each destination column) to avoid per-pixel float math!
+    // Precompute X & Y mapping tables to avoid per-pixel float math and enable cache-tiled rotation!
     let mut map_ex = Vec::with_capacity(dst_w);
+    let mut map_ey = Vec::with_capacity(dst_h);
     let scale_x = crop_w / dst_w as f32;
     let scale_y = crop_h / dst_h as f32;
     for dx in 0..dst_w {
@@ -192,9 +193,7 @@ pub fn process_nv12_to_rgba_bottom_up(frame: &Nv12Frame, settings: &Settings, ou
         }
         map_ex.push(ex);
     }
-
     for dy_rel in 0..dst_h {
-        let dy = dst_y0 + dy_rel;
         let mut ey = (crop_y0 + (dy_rel as f32 + 0.5) * scale_y) as usize;
         if ey >= eff_h {
             ey = eff_h - 1;
@@ -202,6 +201,51 @@ pub fn process_nv12_to_rgba_bottom_up(frame: &Nv12Frame, settings: &Settings, ou
         if settings.mirror_v {
             ey = eff_h - 1 - ey;
         }
+        map_ey.push(ey);
+    }
+
+    if rot == 90 || rot == 270 {
+        // 16x16 cache-tiled transpose: keeps both NV12 source cache lines and RGBA dest rows hot in L1!
+        const TILE: usize = 16;
+        let rot90 = rot == 90;
+        let mut ty = 0;
+        while ty < dst_h {
+            let ty_end = (ty + TILE).min(dst_h);
+            let mut tx = 0;
+            while tx < dst_w {
+                let tx_end = (tx + TILE).min(dst_w);
+                for dy_rel in ty..ty_end {
+                    let ey = map_ey[dy_rel];
+                    let sx = if rot90 { ey } else { raw_w - 1 - ey };
+                    let sx_even = sx & !1;
+                    let dy = dst_y0 + dy_rel;
+                    let dst_row_start = (out_h - 1 - dy) * out_w * 4 + dst_x0 * 4;
+                    for dx_rel in tx..tx_end {
+                        let ex = map_ex[dx_rel];
+                        let sy = if rot90 { raw_h - 1 - ex } else { ex };
+                        let yv = data[sy * stride + sx];
+                        let uv_idx = uv_base + (sy >> 1) * stride + sx_even;
+                        let (mut r, mut g, mut b) = yuv_to_rgb(yv, data[uv_idx], data[uv_idx + 1]);
+                        if has_color {
+                            (r, g, b) = color.apply(r, g, b);
+                        }
+                        let o = dst_row_start + dx_rel * 4;
+                        out[o] = r;
+                        out[o + 1] = g;
+                        out[o + 2] = b;
+                        out[o + 3] = 255;
+                    }
+                }
+                tx += TILE;
+            }
+            ty += TILE;
+        }
+        return;
+    }
+
+    for dy_rel in 0..dst_h {
+        let dy = dst_y0 + dy_rel;
+        let ey = map_ey[dy_rel];
 
         let dst_row_start = (out_h - 1 - dy) * out_w * 4 + dst_x0 * 4;
         let dst_row = &mut out[dst_row_start..dst_row_start + dst_w * 4];
@@ -232,44 +276,6 @@ pub fn process_nv12_to_rgba_bottom_up(frame: &Nv12Frame, settings: &Settings, ou
                     let sx = raw_w - 1 - ex;
                     let yv = data[y_off + sx];
                     let uv_idx = uv_off + (sx & !1);
-                    let (mut r, mut g, mut b) = yuv_to_rgb(yv, data[uv_idx], data[uv_idx + 1]);
-                    if has_color {
-                        (r, g, b) = color.apply(r, g, b);
-                    }
-                    let o = dx_rel * 4;
-                    dst_row[o] = r;
-                    dst_row[o + 1] = g;
-                    dst_row[o + 2] = b;
-                    dst_row[o + 3] = 255;
-                }
-            }
-            90 => {
-                // 90° clockwise: (ex, ey) in (raw_h, raw_w) -> sx = ey, sy = raw_h - 1 - ex
-                let sx = ey;
-                let sx_even = sx & !1;
-                for (dx_rel, &ex) in map_ex.iter().enumerate() {
-                    let sy = raw_h - 1 - ex;
-                    let yv = data[sy * stride + sx];
-                    let uv_idx = uv_base + (sy >> 1) * stride + sx_even;
-                    let (mut r, mut g, mut b) = yuv_to_rgb(yv, data[uv_idx], data[uv_idx + 1]);
-                    if has_color {
-                        (r, g, b) = color.apply(r, g, b);
-                    }
-                    let o = dx_rel * 4;
-                    dst_row[o] = r;
-                    dst_row[o + 1] = g;
-                    dst_row[o + 2] = b;
-                    dst_row[o + 3] = 255;
-                }
-            }
-            270 => {
-                // 270° clockwise (= 90° CCW): (ex, ey) in (raw_h, raw_w) -> sx = raw_w - 1 - ey, sy = ex
-                let sx = raw_w - 1 - ey;
-                let sx_even = sx & !1;
-                for (dx_rel, &ex) in map_ex.iter().enumerate() {
-                    let sy = ex;
-                    let yv = data[sy * stride + sx];
-                    let uv_idx = uv_base + (sy >> 1) * stride + sx_even;
                     let (mut r, mut g, mut b) = yuv_to_rgb(yv, data[uv_idx], data[uv_idx + 1]);
                     if has_color {
                         (r, g, b) = color.apply(r, g, b);
@@ -375,4 +381,45 @@ pub fn render_status_card_rgba_bottom_up(width: u32, height: u32, accent: [u8; 3
     }
 
     buf
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tiled_rotation_90_and_270_maps_corners_correctly() {
+        // 32x20 source NV12: top-left pixel (0,0) bright white (Y=235), rest dark (Y=16), neutral UV=128
+        let w = 32u32;
+        let h = 20u32;
+        let mut data = vec![16u8; (w * h) as usize];
+        data[0] = 235; // (sx=0, sy=0) is bright!
+        data.resize((w * h + w * (h / 2)) as usize, 128);
+        let frame = Nv12Frame {
+            width: w,
+            height: h,
+            stride: w,
+            y_rows: h,
+            data,
+        };
+
+        // 90° CW -> output 20x32: (sx=0, sy=0) moves to top-right (dx=19, dy_top=0 => dy_bot=31)
+        let mut s90 = Settings::default();
+        s90.out_width = h;
+        s90.out_height = w;
+        s90.rotation = 90;
+        let mut out90 = Vec::new();
+        process_nv12_to_rgba_bottom_up(&frame, &s90, &mut out90);
+        let idx90 = ((w as usize - 1) * h as usize + (h as usize - 1)) * 4;
+        assert!(out90[idx90] > 240, "90° CW top-right pixel should be bright, got {}", out90[idx90]);
+        assert!(out90[0] < 20, "90° CW bottom-left pixel should be dark");
+
+        // 270° CW -> output 20x32: (sx=0, sy=0) moves to bottom-left (dx=0, dy_top=31 => dy_bot=0)
+        let mut s270 = s90.clone();
+        s270.rotation = 270;
+        let mut out270 = Vec::new();
+        process_nv12_to_rgba_bottom_up(&frame, &s270, &mut out270);
+        assert!(out270[0] > 240, "270° CW bottom-left pixel should be bright, got {}", out270[0]);
+        assert!(out270[idx90] < 20, "270° CW top-right pixel should be dark");
+    }
 }
