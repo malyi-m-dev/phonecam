@@ -7,9 +7,9 @@ use webrtc::rtp::codecs::h264::H264Packet;
 use webrtc::rtp::packet::Packet as RtpPacket;
 use webrtc::rtp::packetizer::Depacketizer;
 
-/// Maximum time to wait for a missing/reordered UDP packet (allows Wi-Fi reorder & NACK retransmit).
-const REORDER_WAIT: Duration = Duration::from_millis(45);
-/// Maximum packets buffered while waiting for a gap before declaring loss (fits a full 20 Mbps IDR burst).
+/// Maximum time to wait for a missing/reordered UDP packet (allows fast 15ms NACK + Wi-Fi retransmit).
+const REORDER_WAIT: Duration = Duration::from_millis(65);
+/// Maximum packets buffered while waiting for a gap before declaring loss (fits a full 25 Mbps IDR burst).
 const MAX_BUFFER_PACKETS: usize = 256;
 /// Minimum interval between consecutive RTCP PLI requests.
 const PLI_COOLDOWN: Duration = Duration::from_millis(350);
@@ -68,6 +68,15 @@ impl RtpH264Assembler {
         self.current_ts = None;
         self.depacketizer = H264Packet::default();
         self.waiting_for_keyframe = true;
+    }
+
+    /// Highest extended 32-bit sequence number seen so far (for RFC 3550 RTCP ReceiverReport).
+    pub fn highest_ext_seq(&self) -> u32 {
+        if !self.initialized {
+            0
+        } else {
+            ((self.cycles as u32) << 16) | (self.last_raw_seq as u32)
+        }
     }
 
     fn unwrap_seq(&mut self, seq: u16) -> u64 {

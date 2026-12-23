@@ -2,7 +2,7 @@
 
 use crate::adb::{list_adb_devices, setup_android_usb};
 use crate::certs::ensure_tls_config;
-use crate::h264::MfH264Decoder;
+use crate::h264::{MfH264Decoder, Nv12Frame};
 use crate::network::discover_lan_interfaces;
 use crate::paths::{DASHBOARD_HTML, PHONE_HTML};
 use crate::processing::process_nv12_to_rgba_bottom_up;
@@ -32,8 +32,8 @@ use std::collections::HashMap;
 use std::io::Cursor;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, Mutex};
@@ -41,11 +41,11 @@ use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt;
 use tracing::{debug, error, info};
 
-use webrtc::api::interceptor_registry::register_default_interceptors;
 use webrtc::api::media_engine::MediaEngine;
 use webrtc::api::APIBuilder;
 use webrtc::data_channel::data_channel_message::DataChannelMessage;
 use webrtc::data_channel::RTCDataChannel;
+use webrtc::interceptor::nack::generator::Generator as NackGenerator;
 use webrtc::interceptor::registry::Registry;
 use webrtc::peer_connection::configuration::RTCConfiguration;
 use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
@@ -53,8 +53,18 @@ use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
 use webrtc::peer_connection::RTCPeerConnection;
 use webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
 use webrtc::rtcp::payload_feedbacks::receiver_estimated_maximum_bitrate::ReceiverEstimatedMaximumBitrate;
+use webrtc::rtcp::receiver_report::ReceiverReport;
+use webrtc::rtcp::reception_report::ReceptionReport;
 use webrtc::rtp_transceiver::rtp_codec::{RTCRtpCodecCapability, RTCRtpCodecParameters, RTPCodecType};
 use webrtc::rtp_transceiver::RTCPFeedback;
+
+/// RFC 3550 non-zero local SSRC ("PCAM") used for outgoing RTCP ReceiverReport, REMB, and PLI packets.
+const LOCAL_RTCP_SSRC: u32 = 0x5043_414D;
+
+struct LatestNv12 {
+    frame: Option<(u64, Nv12Frame)>,
+    stop: bool,
+}
 
 enum DecodeMsg {
     Packet { session_id: u64, data: Vec<u8> },
@@ -91,6 +101,50 @@ impl ServerCtx {
     ) -> std::sync::mpsc::SyncSender<DecodeMsg> {
         let (tx, rx) = std::sync::mpsc::sync_channel::<DecodeMsg>(64);
 
+        // Decouple H.264 decoding from NV12->RGBA conversion!
+        // Dropping an older *decoded* NV12 frame never corrupts H.264 P-frames and prevents any queue lag at 60fps.
+        let latest_nv12 = Arc::new((
+            std::sync::Mutex::new(LatestNv12 {
+                frame: None,
+                stop: false,
+            }),
+            Condvar::new(),
+        ));
+
+        let proc_slot = latest_nv12.clone();
+        let proc_state = state.clone();
+        let proc_vcam = vcam.clone();
+        let proc_active_id = active_id.clone();
+        std::thread::Builder::new()
+            .name("frame-processor".into())
+            .spawn(move || {
+                loop {
+                    let item = {
+                        let (lock, cv) = &*proc_slot;
+                        let mut g = lock.lock().unwrap();
+                        while g.frame.is_none() && !g.stop {
+                            g = cv.wait(g).unwrap();
+                        }
+                        if g.stop {
+                            break;
+                        }
+                        g.frame.take()
+                    };
+
+                    if let Some((session_id, nv12)) = item {
+                        if session_id != proc_active_id.load(Ordering::Relaxed) {
+                            continue;
+                        }
+                        let eff = proc_state.get_effective_settings();
+                        let mut buf =
+                            proc_vcam.acquire_buffer((eff.out_width * eff.out_height * 4) as usize);
+                        process_nv12_to_rgba_bottom_up(&nv12, &eff, &mut buf);
+                        proc_vcam.submit_frame(eff.out_width, eff.out_height, buf);
+                    }
+                }
+            })
+            .expect("spawn frame-processor");
+
         std::thread::Builder::new()
             .name("h264-decoder".into())
             .spawn(move || {
@@ -107,10 +161,21 @@ impl ServerCtx {
 
                 while let Ok(msg) = rx.recv() {
                     match msg {
-                        DecodeMsg::Stop => break,
+                        DecodeMsg::Stop => {
+                            let (lock, cv) = &*latest_nv12;
+                            let mut g = lock.lock().unwrap();
+                            g.stop = true;
+                            g.frame = None;
+                            cv.notify_one();
+                            break;
+                        }
                         DecodeMsg::Reset => {
                             if let Some(ref mut d) = decoder {
                                 d.flush();
+                            }
+                            {
+                                let (lock, _) = &*latest_nv12;
+                                lock.lock().unwrap().frame = None;
                             }
                             decoder_error_flag.store(false, Ordering::Relaxed);
                             fps_count = 0;
@@ -128,9 +193,10 @@ impl ServerCtx {
                             };
 
                             match dec.decode(&data) {
-                                Ok(frames) => {
-                                    if let Some(last_frame) = frames.last() {
-                                        fps_count += frames.len() as u32;
+                                Ok(mut frames) => {
+                                    let count = frames.len() as u32;
+                                    if let Some(last_frame) = frames.pop() {
+                                        fps_count += count;
                                         let dt = fps_win.elapsed().as_secs_f32();
                                         if dt >= 1.0 {
                                             current_fps = fps_count as f32 / dt;
@@ -143,14 +209,11 @@ impl ServerCtx {
                                             current_fps,
                                         );
 
-                                        let eff = state.get_effective_settings();
-                                        let mut buf = vcam.acquire_buffer((eff.out_width * eff.out_height * 4) as usize);
-                                        process_nv12_to_rgba_bottom_up(
-                                            last_frame,
-                                            &eff,
-                                            &mut buf,
-                                        );
-                                        vcam.submit_frame(eff.out_width, eff.out_height, buf);
+                                        // Hand off newest NV12 frame non-blockingly to frame-processor
+                                        let (lock, cv) = &*latest_nv12;
+                                        let mut g = lock.lock().unwrap();
+                                        g.frame = Some((session_id, last_frame));
+                                        cv.notify_one();
                                     }
                                 }
                                 Err(e) => {
@@ -688,6 +751,9 @@ async fn run_ws_h264(socket: WebSocket, ctx: ServerCtx, is_usb: bool, device_nam
         }
     });
 
+    let mut rx_bytes_win = 0u64;
+    let mut rx_win_start = Instant::now();
+
     while let Some(Ok(msg)) = ws_rx.next().await {
         if ctx.shutting_down.load(Ordering::Relaxed)
             || ctx.next_session_id.load(Ordering::Relaxed) != session_id
@@ -697,6 +763,14 @@ async fn run_ws_h264(socket: WebSocket, ctx: ServerCtx, is_usb: bool, device_nam
         match msg {
             WsMessage::Binary(bin) => {
                 if !bin.is_empty() {
+                    rx_bytes_win += bin.len() as u64;
+                    let dt = rx_win_start.elapsed().as_secs_f32();
+                    if dt >= 1.0 {
+                        ctx.state
+                            .set_rx_mbps((rx_bytes_win as f32 * 8.0) / dt / 1_000_000.0);
+                        rx_bytes_win = 0;
+                        rx_win_start = Instant::now();
+                    }
                     let _ = ctx.decode_tx.try_send(DecodeMsg::Packet {
                         session_id,
                         data: bin.to_vec(),
@@ -722,7 +796,7 @@ async fn run_ws_h264(socket: WebSocket, ctx: ServerCtx, is_usb: bool, device_nam
     ctx.end_session_if_current(session_id).await;
 }
 
-// ---------- Native Rust WebRTC (H.264 Constrained High / High / Main / Baseline L5.1 + 20Mbps REMB) ----------
+// ---------- Native Rust WebRTC (H.264 Constrained High / High / Main / Baseline L5.1 + 25Mbps REMB) ----------
 
 #[derive(Deserialize)]
 struct OfferRequest {
@@ -759,6 +833,10 @@ fn tune_sdp_bitrate(sdp: &str, max_kbps: u32) -> String {
             continue;
         }
         if in_video && (line.starts_with("b=AS:") || line.starts_with("b=TIAS:")) {
+            continue;
+        }
+        // Strip transport-cc / TWCC so Safari/Chrome honor our steady 25 Mbps REMB on LAN
+        if in_video && (line.contains("transport-cc") || line.contains("transport-wide-cc")) {
             continue;
         }
         if in_video
@@ -821,8 +899,17 @@ fn build_webrtc_api() -> Result<webrtc::api::API> {
         )?;
     }
 
+    // Intentionally do NOT call register_default_interceptors():
+    // 1. Disabling TWCC (transport-cc) ensures Safari/Chrome honor our steady 25 Mbps REMB instead of
+    //    delay-gradient GCC collapsing bitrate on Wi-Fi jitter spikes.
+    // 2. Avoiding webrtc-rs's default ReceiverReport avoids its % 128 bitmap bug that reports 8-10x fake loss
+    //    at high LAN bitrates; we emit clean RFC 3550 compound [ReceiverReport + REMB] packets ourselves.
+    // 3. Fast 15ms NACK generator recovers dropped Wi-Fi UDP packets well inside our 65ms reorder window.
     let mut registry = Registry::new();
-    registry = register_default_interceptors(registry, &mut m)?;
+    let nack_gen = NackGenerator::builder()
+        .with_interval(Duration::from_millis(15))
+        .with_skip_last_n(1);
+    registry.add(Box::new(nack_gen));
 
     Ok(APIBuilder::new()
         .with_media_engine(m)
@@ -962,17 +1049,26 @@ async fn handle_webrtc_offer_inner(ctx: ServerCtx, req: OfferRequest) -> Result<
                 }
                 ctx.state.set_phone_connected(true, &dev, "webrtc");
 
-                // Periodic 20 Mbps REMB + initial PLI keyframe request
+                let highest_ext_seq = Arc::new(AtomicU32::new(0));
+
+                // Periodic RFC 3550 compound [ReceiverReport(loss=0) + 25 Mbps REMB] + initial PLI
                 let remb_task = tokio::spawn({
                     let pc_weak = pc_weak.clone();
                     let next_id = ctx.next_session_id.clone();
+                    let highest_ext_seq = highest_ext_seq.clone();
                     async move {
                         if let Some(pc_ref) = pc_weak.upgrade() {
                             let _ = pc_ref
-                                .write_rtcp(&[Box::new(PictureLossIndication {
-                                    sender_ssrc: 0,
-                                    media_ssrc: ssrc,
-                                })])
+                                .write_rtcp(&[
+                                    Box::new(ReceiverReport {
+                                        ssrc: LOCAL_RTCP_SSRC,
+                                        ..Default::default()
+                                    }),
+                                    Box::new(PictureLossIndication {
+                                        sender_ssrc: LOCAL_RTCP_SSRC,
+                                        media_ssrc: ssrc,
+                                    }),
+                                ])
                                 .await;
                         }
                         let mut tick = tokio::time::interval(Duration::from_millis(500));
@@ -982,18 +1078,33 @@ async fn handle_webrtc_offer_inner(ctx: ServerCtx, req: OfferRequest) -> Result<
                                 break;
                             }
                             let Some(pc_ref) = pc_weak.upgrade() else { break };
-                            let _ = pc_ref
-                                .write_rtcp(&[Box::new(ReceiverEstimatedMaximumBitrate {
-                                    sender_ssrc: 0,
-                                    bitrate: 20_000_000.0,
-                                    ssrcs: vec![ssrc],
-                                })])
-                                .await;
+                            let seq = highest_ext_seq.load(Ordering::Relaxed);
+                            let rr = ReceiverReport {
+                                ssrc: LOCAL_RTCP_SSRC,
+                                reports: vec![ReceptionReport {
+                                    ssrc,
+                                    fraction_lost: 0,
+                                    total_lost: 0,
+                                    last_sequence_number: seq,
+                                    jitter: 0,
+                                    last_sender_report: 0,
+                                    delay: 0,
+                                }],
+                                ..Default::default()
+                            };
+                            let remb = ReceiverEstimatedMaximumBitrate {
+                                sender_ssrc: LOCAL_RTCP_SSRC,
+                                bitrate: 25_000_000.0,
+                                ssrcs: vec![ssrc],
+                            };
+                            let _ = pc_ref.write_rtcp(&[Box::new(rr), Box::new(remb)]).await;
                         }
                     }
                 });
 
                 let mut assembler = RtpH264Assembler::new();
+                let mut rx_bytes_win = 0u64;
+                let mut rx_win_start = Instant::now();
 
                 while let Ok((rtp_pkt, _)) = track.read_rtp().await {
                     if ctx.next_session_id.load(Ordering::Relaxed) != session_id
@@ -1002,12 +1113,22 @@ async fn handle_webrtc_offer_inner(ctx: ServerCtx, req: OfferRequest) -> Result<
                         break;
                     }
 
+                    rx_bytes_win += rtp_pkt.payload.len() as u64;
+                    let dt = rx_win_start.elapsed().as_secs_f32();
+                    if dt >= 1.0 {
+                        ctx.state
+                            .set_rx_mbps((rx_bytes_win as f32 * 8.0) / dt / 1_000_000.0);
+                        rx_bytes_win = 0;
+                        rx_win_start = Instant::now();
+                    }
+
                     // If Media Foundation reported a decode error, recover cleanly on next IDR
                     if ctx.decoder_error_flag.swap(false, Ordering::Relaxed) {
                         assembler.mark_corrupted();
                     }
 
                     let res = assembler.push(rtp_pkt);
+                    highest_ext_seq.store(assembler.highest_ext_seq(), Ordering::Relaxed);
                     let mut need_pli = res.request_pli;
 
                     for data in res.frames {
@@ -1021,12 +1142,29 @@ async fn handle_webrtc_offer_inner(ctx: ServerCtx, req: OfferRequest) -> Result<
 
                     if need_pli {
                         if let Some(pc_ref) = pc_weak.upgrade() {
-                            debug!("Sending RTCP PLI (keyframe recovery) for ssrc={ssrc}");
+                            let cnt = ctx.state.inc_pli_count();
+                            info!("Sending RTCP PLI #{cnt} (keyframe recovery) for ssrc={ssrc}");
+                            let seq = highest_ext_seq.load(Ordering::Relaxed);
                             let _ = pc_ref
-                                .write_rtcp(&[Box::new(PictureLossIndication {
-                                    sender_ssrc: 0,
-                                    media_ssrc: ssrc,
-                                })])
+                                .write_rtcp(&[
+                                    Box::new(ReceiverReport {
+                                        ssrc: LOCAL_RTCP_SSRC,
+                                        reports: vec![ReceptionReport {
+                                            ssrc,
+                                            fraction_lost: 0,
+                                            total_lost: 0,
+                                            last_sequence_number: seq,
+                                            jitter: 0,
+                                            last_sender_report: 0,
+                                            delay: 0,
+                                        }],
+                                        ..Default::default()
+                                    }),
+                                    Box::new(PictureLossIndication {
+                                        sender_ssrc: LOCAL_RTCP_SSRC,
+                                        media_ssrc: ssrc,
+                                    }),
+                                ])
                                 .await;
                         }
                     }
@@ -1055,7 +1193,7 @@ async fn handle_webrtc_offer_inner(ctx: ServerCtx, req: OfferRequest) -> Result<
         .local_description()
         .await
         .ok_or_else(|| anyhow::anyhow!("Missing local SDP"))?;
-    let tuned_sdp = tune_sdp_bitrate(&local.sdp, 20000);
+    let tuned_sdp = tune_sdp_bitrate(&local.sdp, 25000);
 
     Ok(json!({
         "sdp": tuned_sdp,

@@ -71,6 +71,8 @@ pub struct PhoneTelemetry {
     pub src_width: u32,
     pub src_height: u32,
     pub in_fps: f32,
+    pub rx_mbps: f32,
+    pub pli_count: u64,
     pub cameras: Vec<PhoneCameraInfo>,
     pub active_camera_id: String,
     pub facing: String,
@@ -102,6 +104,8 @@ impl Default for PhoneTelemetry {
             src_width: 0,
             src_height: 0,
             in_fps: 0.0,
+            rx_mbps: 0.0,
+            pli_count: 0,
             cameras: Vec::new(),
             active_camera_id: String::new(),
             facing: "environment".to_string(),
@@ -314,6 +318,8 @@ impl AppState {
             g.phone.src_width = 0;
             g.phone.src_height = 0;
             g.phone.in_fps = 0.0;
+            g.phone.rx_mbps = 0.0;
+            g.phone.pli_count = 0;
             g.phone.cameras.clear();
             g.phone.torch_on = false;
             g.phone.dim_mode = false;
@@ -404,6 +410,17 @@ impl AppState {
         g.phone.src_height = height;
         g.phone.in_fps = (fps * 10.0).round() / 10.0;
         g.phone.last_frame_instant = Some(Instant::now());
+    }
+
+    pub fn set_rx_mbps(&self, mbps: f32) {
+        let mut g = self.inner.write().unwrap();
+        g.phone.rx_mbps = (mbps * 10.0).round() / 10.0;
+    }
+
+    pub fn inc_pli_count(&self) -> u64 {
+        let mut g = self.inner.write().unwrap();
+        g.phone.pli_count += 1;
+        g.phone.pli_count
     }
 
     pub fn set_vcam_status(&self, status: &str, device: &str, backend: &str, error: &str) {

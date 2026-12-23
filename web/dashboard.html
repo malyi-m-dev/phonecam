@@ -854,8 +854,9 @@
       }
 
       const effRot = s.auto_rotate ? (s.rotation + (p.auto_rotation || 0)) % 360 : s.rotation;
+      const rxTxt = p.rx_mbps > 0 ? ` • ${Number(p.rx_mbps).toFixed(1)} Мбит` : '';
       $('previewStats').textContent = p.connected
-        ? `${s.out_width}×${s.out_height} • ${Math.round(p.in_fps || v.fps)} fps` + (p.codec ? ` • ${p.codec}` : '')
+        ? `${s.out_width}×${s.out_height} • ${Math.round(p.in_fps || v.fps)} fps${rxTxt}` + (p.codec ? ` • ${p.codec}` : '')
         : `${s.out_width}×${s.out_height}`;
 
       // Header quick buttons
